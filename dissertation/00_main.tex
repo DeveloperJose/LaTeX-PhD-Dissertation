@@ -1,0 +1,106 @@
+\documentclass[12pt]{report}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Packages %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+% Graphics and figures
+\usepackage{graphicx}        % For including images
+\usepackage{booktabs}        % For professional tables
+\usepackage{pdflscape}       % For landscape pages
+\usepackage{float}           % For better float positioning
+\usepackage{caption}         % For caption customization
+\usepackage{array}           % For custom column formatting
+\usepackage{subcaption}      % For subfigures
+\usepackage{multirow}
+\usepackage{makecell}
+\usepackage{tikz}
+\usetikzlibrary{shapes, arrows.meta, positioning}
+\usepackage{svg}
+\svgpath{{figures/}} % optional: folder where your SVGs live
+
+% Mathematics and algorithms
+\usepackage{amsmath}         % For enhanced math formatting
+\usepackage{amssymb}         % For math symbols like \mathbb
+\usepackage{algpseudocode}   % For algorithm pseudocode
+\usepackage{algorithm}       % For algorithm environment
+
+% Text formatting and layout
+\usepackage{setspace}        % For line spacing control
+\usepackage{lineno}          % For line numbers
+\usepackage{xurl}            % For better URL line-breaking
+\usepackage[T1]{fontenc}     % For font encoding
+\usepackage{hyperref}        % For clickable links
+
+% Thesis-specific
+\usepackage{utepcsthesis}    % UTEP thesis formatting
+
+% Bibliography
+\usepackage[style=ieee, citestyle=numeric-comp, sorting=none, backend=biber]{biblatex}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Settings %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\hfuzz=5pt                              % Suppress overfull hbox warnings below threshold
+\graphicspath{ {./figures/} }           % Set figure directory
+% \linenumbers                          % Disable line numbers for final formatting; enable for drafts as needed
+\setcounter{tocdepth}{2}                % Set TOC depth to subsections
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Custom Commands %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+% Vertical rule separator for subfigures
+% Source: https://tex.stackexchange.com/questions/159290/how-can-i-place-a-vertical-rule-between-subfigures
+\newcommand{\rulesep}{\unskip\ \vrule\ }
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Document Metadata %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+% Thesis information
+\title{PHYSICS-GUIDED STRATEGIES FOR ENHANCING NEURAL NETWORKS TRAINED WITH LIMITED DATA}
+\author{Jose Guadalupe Perez Zamora}
+\date{December 2025}
+
+% Committee information
+\DeptName{Department of Computer Science}
+\ProgramName{Doctoral Program in Computer Science}
+\CommitteeChair{Olac Fuentes, Chair, Ph.D.}
+\CommitteeMembers{Vinod Kumar, Ph.D.}
+                 {Aritran Piplai, Ph.D.}
+\GradSchoolDean{Stephen Crites, Ph.D.}
+
+% Bibliography
+\addbibresource{library.bib}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Document %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{document}
+\pagenumbering{roman}
+
+% Preface
+\begingroup
+\hfuzz=25pt
+\makesigpage
+\maketitlepage
+\include{00_acknowledgements}
+\include{00_abstract}
+\tableofcontents
+\listoftables
+\listoffigures
+\endgroup
+
+% Chapters
+\StartBody
+\include{01_intro}
+\include{02_fluid_flow_prediction}
+\include{03_physics_informed_data_augmentation}
+\include{04_physics_informed_glacier_segmentation}
+\include{05_conclusion}
+
+% Bibliography
+\begingroup
+\hfuzz=25pt
+\printbibliography
+\endgroup
+
+\StartAppendix
+\include{10_appendix}
+
+% CV
+\include{09_vita}
+
+\end{document}

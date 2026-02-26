@@ -1,0 +1,447 @@
+\chapter{Physics-Informed Data Augmentation for Glacier Segmentation}
+
+\section{Introduction}
+Glacier segmentation is the process of identifying and delineating different types of ice and debris in satellite imagery. This task is crucial for monitoring the health of glaciers, such as those in the Hindu Kush Himalayas (HKH), which are a vital source of fresh water for a significant portion of the world's population. Accurate segmentation allows us to track changes in glacier mass and extent over time, providing critical data for climate modeling and water resource management.
+
+The boundary-aware self-learning U-Net framework by Aryal et al. \cite{Aryal2023} established a strong baseline for glacier segmentation. Its primary strength lies in optimizing geometric boundary delineation by learning from spatial patterns in multispectral imagery. However, this reliance on spectral data presents a key limitation: when debris obscures glacial ice, the spectral signatures of ice and rock become ambiguous, making boundaries difficult to identify. Furthermore, a purely image-based approach lacks any intrinsic understanding of the physical laws, such as gravity and fluid dynamics, that govern glacier formation and shape their boundaries.
+
+To address this, we introduce a physics-informed data augmentation strategy. Instead of relying only on what is spectrally visible, we encode physical principles derived from elevation data and other spectral data directly into the model's input. This guides the network with physical constraints and ultimately produces segmentations that are not only geometrically precise but also physically plausible.
+
+\section{Background}
+
+\subsection{Image Semantic Segmentation: Grouping Similar Pixels Together}
+The task of semantic segmentation refers to grouping similar or related pixels of an image together, like those of a specific object. For example, grouping all the pixels of people, roads, buildings, or trees as shown in Figure \ref{fig:example_semantic_segmentation}.
+
+% https://towardsai.net/p/l/machine-learning-7
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/semantic_segmentation.png}
+	\caption{An example of semantic segmentation of an image. The pixels are grouped together by different categories. Source: \url{https://towardsai.net/p/l/machine-learning-7}}
+	\label{fig:example_semantic_segmentation}
+\end{figure}
+
+\subsection{Glacier Mapping Through Segmentation of Ice in Multispectral Images}
+Glacial ice segmentation or glacier mapping is simply the task of semantic segmentation applied to multispectral satellite images of glaciers. The goal is to determine for each pixel in the image whether the pixel is an area of glacial ice, debris-covered ice, or background (regular rocks) as shown in the figure below:
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/glacier_mapping.png}
+	\caption{Semantic segmentation of a glacier satellite image by a human annotator. Source: \cite{Aryal2023}}
+\end{figure}
+
+\subsection{Convolutional Neural Networks: The Foundation of Image Analysis}
+Convolutional Neural Networks (CNNs) are the cornerstone of modern computer vision \cite{CNN1}. They are designed to automatically learn spatial hierarchies of features from images. A CNN consists of several key components: convolutional layers, which apply filters (or kernels) to extract features like edges and textures. The convolution operation for a 2D image $I$ and a kernel $K$ is defined as:
+\begin{equation}
+	(I * K)(i, j) = \sum_{m} \sum_{n} I(i-m, j-n) K(m, n)
+\end{equation}
+Pooling layers, which downsample the feature maps to reduce computational complexity. For example, max pooling takes the maximum value in a local neighborhood:
+\begin{equation}
+	\text{MaxPooling}(A)_{i,j} = \max_{(m,n) \in R_{i,j}} A_{m,n}
+\end{equation}
+where $R_{i,j}$ is a local neighborhood around the location $(i,j)$. And fully connected layers, which perform classification based on the learned features. This architecture, illustrated in Figure \ref{fig:cnn_architecture}, has proven to be highly effective for a wide range of image-related tasks, from classification to segmentation.
+
+% https://www.linkedin.com/pulse/what-convolutional-neural-network-cnn-deep-learning-nafiz-shahriar/
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/cnn_architecture.jpeg}
+	\caption{An example of a CNN model for an animal classification problem. Features are extracted with convolutions and pooling, and then used in a fully connected network for a final classification.}
+	\label{fig:cnn_architecture}
+\end{figure}
+
+\subsection{U-Net: The Standard for Image Segmentation}
+The U-Net architecture, shown in Figure \ref{fig:unet_glacier_architecture}, is a specialized CNN designed for semantic segmentation \cite{UNet}. It consists of a contracting path (encoder) that captures context and a symmetric expanding path (decoder) that enables precise localization. The encoder follows a typical CNN architecture, with convolutional and pooling layers that downsample the input image and extract features. The decoder upsamples the feature maps and combines them with high-resolution features from the contracting path via skip connections. This architecture allows the network to make predictions for each pixel in the input image, making it the standard for segmentation tasks.
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/unet_architecture.png}
+	\caption{Architecture of a U-Net. Source: \cite{Aryal2023}}
+	\label{fig:unet_glacier_architecture}
+\end{figure}
+
+\subsection{Baseline State-of-Art Network}
+The baseline model used to evaluate our proposed data augmentation technique was the Boundary-Aware U-Net for Glacier Segmentation model developed and published in 2023 by Aryal et al. \cite{Aryal2023}. Its architecture is shown in Figure \ref{fig:bibek_unet}. No modifications to the model were made except for the addition of the physics-informed data augmentation technique.
+
+% Baseline State-of-Art Network figure
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/bibek_unet.png}
+	\caption{Architecture for State-of-Art Network. Source: \cite{Aryal2023}}
+	\label{fig:bibek_unet}
+\end{figure}
+
+The baseline model builds upon the standard U-Net architecture with several key modifications designed specifically for glacier segmentation:
+
+\subsubsection{Self-Learning Boundary Optimization} The model incorporates a specialized loss function  that emphasizes accurate boundary delineation between clean ice and debris-covered ice regions. A common loss function for segmentation tasks is the Dice Loss, which is a measure of overlap between two samples \cite{Dice1945}:
+\begin{equation}
+	\text{DiceLoss} = 1 - \frac{2 |A \cap B|}{|A| + |B|}
+\end{equation}
+where A and B are the predicted and ground truth segmentation masks, respectively.
+
+The Boundary loss is a distance metric based on the boundaries of the segmentation masks \cite{Kervadec2019Boundary}. It is defined as:
+\begin{equation}
+	L_{Boundary} = \int_{\partial G} \phi_G(p)dp
+\end{equation}
+where $\partial G$ is the boundary of the ground truth segmentation and $\phi_G (p)$ is a distance map computed from the predicted segmentation.
+
+It attempted to balance these two components using a learnable uncertainty weighting scheme based on the following equation:
+\begin{equation}
+	L_{Total} = \frac{1}{2\sigma_1^2} L_{Dice} + \frac{1}{2\sigma_2^2} L_{Boundary} + |\log(\sigma_1 \sigma_2)|
+\end{equation}
+
+% \subsubsection{Spatially Non-Overlapping Segmentation} The baseline uses separate binary models for clean ice and debris-covered ice segmentation to prevent spatial overlap between classes.
+%
+% \subsubsection{Feature-Wise Saliency Analysis} The analysis by Aryal et al. identified the most contributory Landsat 7 bands for debris-covered ice segmentation, with red, shortwave infrared, and near-infrared bands showing the highest importance.
+%
+% The physics-informed data augmentation is integrated into the baseline framework through input channel expansion, allowing the additional physics channels to be processed through the same convolutional layers as the original spectral bands while preserving the boundary-aware learning mechanisms.
+
+\section{Methodology}
+
+\subsection{Problem Formulation}
+We formulate glacier mapping as a \textbf{semantic segmentation problem}. The objective is to learn a function that assigns a class label to every pixel in a multispectral satellite image. The inputs and outputs are detailed in Table \ref{tab:ch3_inputs_outputs}.
+
+% We formulate glacier mapping as a \textbf{semantic segmentation problem}. Formally, let $X \in \mathbb{R}^{H \times W \times C}$ be the input tensor, where $H$ and $W$ denote the spatial dimensions and $C$ represents the input channels. The objective is to learn a mapping $f: X \to Y$, where $Y \in \{0, 1, 2\}^{H \times W}$ is the pixel-wise classification map. The input channels include both spectral bands and topographical features, which are detailed in the Experimental Design section (Section \ref{sec:dataset_details}).
+
+In simpler terms, we are training a deep learning model to look at satellite imagery and elevation maps, just as a glaciologist would, to identify which parts of the image correspond to clean ice, which parts are ice hidden underneath rocky debris, and which parts are just regular background terrain. The goal is to automate this identification process with high accuracy, even in challenging terrain.
+
+\subsection{Proposed Physics-Informed Data Augmentation}
+Our proposed method, illustrated in Figure \ref{fig:physics_feature_extraction}, extracts four physics-informed features from the Digital Elevation Model (DEM) and concatenates them with the original satellite imagery. This enriches the input data with topographical information that is directly relevant to glacier formation and flow.
+\begin{figure}[htbp]
+	\centering
+	\resizebox{\textwidth}{!}{%
+		\begin{tikzpicture}[
+				node distance=1.5cm,
+				block/.style={rectangle, draw, rounded corners, minimum width=2.5cm, minimum height=1cm, align=center, fill=blue!5},
+				process/.style={rectangle, draw, minimum width=2.5cm, minimum height=1cm, align=center, fill=green!5},
+				arrow/.style={thick, -latex}
+			]
+			\node (dem) [block] {Digital Elevation \\ Model (DEM)};
+
+			% Branches
+			\node (flow_algo) [process, right=2cm of dem, fill=yellow!10] {Flow Accumulation \\ Algorithm};
+			\node (terrain_ops) [process, below=1.5cm of flow_algo, fill=yellow!10] {Local Terrain \\ Operations};
+
+			% Features
+			\node (flow) [block, right=2cm of flow_algo] {Flow Accumulation \\ Channel};
+			\node (terrain_feats) [block, right=2cm of terrain_ops] {TPI, Roughness, \\ Curvature};
+
+			% Fusion
+			\node (concat) [process, right=2cm of flow, yshift=-0.75cm, fill=orange!10] {Concatenation};
+			\node (output) [block, right=1.5cm of concat] {Physics-Informed \\ Tensor};
+
+			% Edges
+			\draw [arrow] (dem) -- (flow_algo);
+			\draw [arrow] (dem) |- (terrain_ops);
+
+			\draw [arrow] (flow_algo) -- (flow);
+			\draw [arrow] (terrain_ops) -- (terrain_feats);
+
+			\draw [arrow] (flow) -| (concat);
+			\draw [arrow] (terrain_feats) -| (concat);
+			\draw [arrow] (concat) -- (output);
+		\end{tikzpicture}
+	}
+	\caption{Workflow for extracting physics-informed features from the Digital Elevation Model (DEM).}
+	\label{fig:physics_feature_extraction}
+\end{figure}
+
+\subsubsection{Topographic Flow Accumulation}
+Our primary physics-informed feature is the Topographic Flow Accumulation. This method encodes the physical landscape into the neural network by transforming raw elevation data into a feature that represents water and ice flow. Rather than running complex simulations, we use a graph traversal algorithm to calculate an abstract representation of potential flow accumulation. This derived channel explicitly highlights the natural downhill paths and valley structures where glaciers form, as shown in Figure \ref{fig:elevation_example}.
+
+% Elevation example
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/image125_triptych_elevation.png}
+	\caption{Elevation example showing the terrain relief.}
+	\label{fig:elevation_example}
+\end{figure}
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/data_augmentation_bfs.png}
+	\caption{For each pixel in the image we performed topographic flow accumulation to simulate water and ice movement across the glacier terrain, then encoded such information as an additional physics-informed channel.}
+	\label{fig:data_augmentation_bfs}
+\end{figure}
+
+Specifically, the algorithm for the flow accumulation feature extraction is as follows, and an example of its application is shown in Figure \ref{fig:data_augmentation_bfs}:
+\begin{enumerate}
+	\item Take the elevation map as the input image $elevation$
+	\item Create an empty accumulation map of the same size as the input called $output$
+	\item For each pixel in the image, perform topographic flow accumulation with a constraint that only unprocessed pixels at lower elevation than the current pixel can receive flow, ensuring water and ice follow natural downhill paths.
+	\item Each time a pixel is visited, the $output$ at that pixel's position increases by 1 as 1 unit of water/ice volume reaches that location.
+	\item Finally, the raw accumulation map is normalized. This is done as a separate preprocessing step before being fed into the neural network, and is a critical step for stable and effective training.
+\end{enumerate}
+
+The detailed topographic flow accumulation algorithm:
+\begin{algorithm}[H]
+	\caption{Topographic Flow Accumulation Process}
+	\begin{algorithmic}
+		\State $im \gets$ elevation map from satellite image
+		\State $output \gets $ previous accumulated output from other pixels
+		\State $u \gets$ row of source pixel
+		\State $v \gets$ column of source pixel
+		\State $source \gets (u, v)$
+
+		\State $processed = \{source\}$
+		\State $Q = $ queue with $source$ enqueued
+
+		\While{$Q \neq Empty$}
+		\State $x = Q.dequeue()$
+		\State $curr\_elevation \gets im[x]$
+
+		\If{$x \neq source$}
+		\State $output[x] += 1$
+		\EndIf
+
+		\For{$n$ in $get\_neighbors(im, x)$}
+		\State $n\_elevation \gets im[n]$
+		\If{$n$ not processed $\And n\_elevation < curr\_elevation$}
+		\State Add $n$ to $processed$
+		\State $Q.enqueue(n)$
+		\EndIf
+		\EndFor
+		\EndWhile
+	\end{algorithmic}
+\end{algorithm}
+
+Figure \ref{fig:data_augmentation_result} presents an example of the results after performing the augmentation.
+\begin{figure}[htbp] \centering
+	\includegraphics[width=0.45\linewidth]{figures/data_augmentation_dem.png}
+	\rulesep
+	\includegraphics[width=0.45\linewidth]{figures/data_augmentation_result.png}
+	\caption{Left is the elevation map from one of the glacier satellite images where white pixels represent peaks and darker pixels represent valleys. Right is the resulting topographic flow accumulation channel.}
+	\label{fig:data_augmentation_result}
+\end{figure}
+
+Another example of the topographic flow accumulation result is shown in Figure \ref{fig:flow_accumulation_example_2}.
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/image125_triptych_physics_flow_accumulation.png}
+	\caption{Another example of the topographic flow accumulation result.}
+	\label{fig:flow_accumulation_example_2}
+\end{figure}
+
+While the high-level logic is presented here, the implementation is optimized using techniques like downscaling and subsampling to ensure computational tractability. The method simulates global flow dynamics by treating the elevation map as a directed graph where edges connect pixels to their lower-elevation neighbors.
+
+\subsubsection{Local Terrain Features}
+Complementing the global flow accumulation, we incorporate three standard local terrain features computed using sliding window operations (convolutional kernels) on the elevation map. These features capture local surface geometry and texture, and are summarized in Table \ref{tab:terrain_features}.
+
+\begin{table}[H]
+	\caption{Summary of local terrain features derived from the Digital Elevation Model.}
+	\label{tab:terrain_features}
+	\centering
+	\begin{tabular}{|l|p{5cm}|p{5cm}|}
+		\hline
+		\textbf{Feature} & \textbf{Calculation Basis}      & \textbf{Physical Significance}                              \\ \hline
+		TPI              & Elevation diff. from local mean & Identifies valleys (neg.) and ridges (pos.)                 \\ \hline
+		Roughness        & Std. dev. of local elevation    & Quantifies terrain irregularity/texture                     \\ \hline
+		Plan Curvature   & Second derivatives of elevation & Measures surface convexity/concavity perpendicular to slope \\ \hline
+	\end{tabular}
+\end{table}
+
+The mathematical formulations for these features are as follows:
+
+\begin{itemize}
+	\item \textbf{Topographic Position Index (TPI):} Calculated as the difference between a pixel's elevation and the average elevation of its surrounding area \cite{Weiss2001TPI}. This feature highlights valleys and ridges and is computed using a uniform box filter, as shown in Figure \ref{fig:tpi_example}.
+	      \begin{equation}
+		      TPI = Z_0 - \frac{1}{N} \sum_{i \in W} Z_i
+	      \end{equation}
+	      where $Z_0$ is the elevation of the central pixel and $W$ is a local window of $N$ pixels.
+
+	\item \textbf{Surface Roughness:} Defined as the standard deviation of elevation within a local neighborhood, quantifying the terrain's irregularity \cite{Wilson2000Terrain}. This is computed using a sliding window operation, as shown in Figure \ref{fig:roughness_example}.
+	      \begin{equation}
+		      Roughness = \sqrt{\frac{1}{N-1} \sum_{i \in W} (Z_i - \bar{Z})^2}
+	      \end{equation}
+	      where $\bar{Z}$ is the mean elevation in the window $W$.
+
+	\item \textbf{Plan Curvature:} Measures the curvature of the surface perpendicular to the direction of the steepest slope \cite{Zevenbergen1987Curvature}. It is calculated from the second derivatives of the elevation map $Z$ using finite difference kernels (e.g., Sobel or central differences), as shown in Figure \ref{fig:curvature_example}.
+	      \begin{equation}
+		      Curvature = \frac{Z_{xx}Z_y^2 - 2Z_{xy}Z_xZ_y + Z_{yy}Z_x^2}{(Z_x^2 + Z_y^2)^{3/2}}
+	      \end{equation}
+	      where $Z_x$ and $Z_y$ are the first partial derivatives (gradient) and $Z_{xx}$, $Z_{yy}$, and $Z_{xy}$ are the second partial derivatives.
+\end{itemize}
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/image125_triptych_physics_tpi.png}
+	\caption{Example of Topographic Position Index (TPI) feature.}
+	\label{fig:tpi_example}
+\end{figure}
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/image125_triptych_physics_roughness.png}
+	\caption{Example of Surface Roughness feature.}
+	\label{fig:roughness_example}
+\end{figure}
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/image125_triptych_physics_plan_curvature.png}
+	\caption{Example of Plan Curvature feature.}
+	\label{fig:curvature_example}
+\end{figure}
+
+\section{Experimental Design}
+\subsection{The HKH Glacier Dataset}\label{sec:dataset_details}
+The dataset used in this study is a comprehensive collection of glaciological data covering the Hindu Kush Himalayas (HKH) region from 2002 to 2008. It integrates three primary data sources to provide a rich foundation for training and evaluating our segmentation models.
+
+The first key component is the multispectral satellite imagery from NASA's Landsat 7 satellite, an example of which is shown in Figure \ref{fig:glacier_rgb_sample}. This includes 7-band images (B1-B7) captured by the Enhanced Thematic Mapper Plus (ETM+) sensor, spanning the visible, near-infrared, and shortwave infrared spectral ranges \cite{Chander2009Landsat}. Each band provides unique information about the earth's surface properties. For instance, the visible bands (Blue, Green, Red) capture standard optical features, while the Near-Infrared (NIR) and Shortwave Infrared (SWIR) bands are particularly effective for distinguishing between snow, ice, clouds, and vegetation-a critical capability for mapping debris-covered glaciers. Additionally, the Thermal Infrared band offers insights into surface temperature, which can help differentiate between supraglacial debris and the surrounding bedrock. These images have been pre-processed to handle the Scan Line Corrector (SLC) failure, ensuring data quality and consistency. The second source is a high-resolution Digital Elevation Model (DEM), which provides detailed elevation and slope information. This topographical data is not only used as a direct input to the model but also serves as the foundation for computing our physics-informed features. The final component is the set of expert-delineated glacier boundaries from the International Centre for Integrated Mountain Development (ICIMOD) \cite{Bajracharya2011ICIMOD}. These ground truth labels, created by glaciology experts, provide the basis for our three-class classification system: \textbf{Background (0)} for non-glacier terrain, \textbf{Clean Ice (1)} for pure glacial ice, and \textbf{Debris-Covered Ice (2)} for ice mixed with rocks and sediment. The specific input features derived from these sources are summarized in Table \ref{tab:ch3_inputs_outputs}.
+
+\begin{table}[H]
+	\caption{Segmentation problem formulation inputs and outputs.}
+	\label{tab:ch3_inputs_outputs}
+	\centering
+	\begin{tabular}{|l|l|l|>{\raggedright\arraybackslash}p{5cm}|}
+		\hline
+		\textbf{Role}                               & \textbf{Component} & \textbf{Unit/Range} & \textbf{Description}                                                                                      \\ \hline
+		\multicolumn{1}{|c|}{\textbf{Input ($X$)}}  & Band 1             & $0.45-0.52 \mu m$   & Blue (Visible). Useful for mapping water bodies and distinguishing soil from vegetation.                  \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Band 2             & $0.52-0.60 \mu m$   & Green (Visible). Sensitive to vegetation vigor. Peak reflectance for vegetation.                          \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Band 3             & $0.63-0.69 \mu m$   & Red (Visible). Discriminates vegetation slopes.                                                           \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Band 4             & $0.77-0.90 \mu m$   & Near-Infrared (NIR). Emphasizes biomass content and shorelines.                                           \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Band 5             & $1.55-1.75 \mu m$   & Shortwave Infrared (SWIR). Discriminates moisture content of soil and vegetation. Penetrates thin clouds. \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Band 6             & $10.40-12.50 \mu m$ & Thermal Infrared. Measures surface temperature. Useful for thermal mapping.                               \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Band 7             & $2.09-2.35 \mu m$   & Shortwave Infrared (SWIR). Improves discrimination of mineral and rock types.                             \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Elevation          & meters              & Terrain Elevation from the Digital Elevation Map (DEM)                                                    \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Slope              & degrees             & Derived terrain steepness from DEM.                                                                       \\ \hline
+		\multicolumn{1}{|c|}{\textbf{Output ($Y$)}} & Class 0            & Background          & Rocks, vegetation, water.                                                                                 \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Class 1            & Clean Ice           & Pure glacier ice.                                                                                         \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Class 2            & Debris Ice          & Ice mixed with debris (rocks or sediment).                                                                \\ \hline
+	\end{tabular}
+\end{table}
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/image125_rgb.png}
+	\caption{Sample RGB composite of a glacier from the HKH dataset.}
+	\label{fig:glacier_rgb_sample}
+\end{figure}
+
+To prepare this data for our models, we employ a multi-stage preprocessing pipeline. Large satellite images are first partitioned into 512×512 pixel patches with a 64-pixel overlap to ensure complete coverage. Patches with less than 10\% glacier pixels are filtered out to focus computational resources on relevant areas. We then perform feature engineering to compute additional spectral indices (NDVI, NDWI, NDSI) \cite{Rouse1974NDVI,McFeeters1996NDWI,Hall1995NDSI}, color space features (HSV), and other features derived from the DEM data. The final processed dataset, with its distribution across training, validation, and test splits, is organized using stratified random sampling to ensure a representative distribution of glacier coverage across all sets, as detailed in Table \ref{tab:dataset_stats}. This is the same preprocessing pipeline presented in Aryal et al. \cite{Aryal2023} but includes the new physics-informed data augmentation component.
+
+\begin{table}[H]
+	\caption{HKH glacier patch distribution after preprocessing (kept patches only).}
+	\label{tab:dataset_stats}
+	\centering
+	\begin{tabular}{l|c|c}
+		\textbf{Split} & \textbf{Number of Patches} & \textbf{Percentage} \\ \hline
+		Training       & 529                        & 66.8\%              \\ \hline
+		Validation     & 102                        & 12.9\%              \\ \hline
+		Testing        & 161                        & 20.3\%              \\ \hline
+		\textbf{Total} & \textbf{792}               & \textbf{100\%}      \\ \hline
+	\end{tabular}
+\end{table}
+
+\subsection{Dataset Statistics and Class Imbalance}
+The curated HKH dataset remains highly imbalanced even after patch filtering. For the retained splits, debris-covered ice constitutes only about 1.7--2.8\% of valid pixels (train/val/test), while background dominates ($\sim$71--74\%) and clean ice represents $\sim$23--26\%. Approximately 77\% of candidate patches (2{,}741 out of 3{,}533 processed) were skipped during preprocessing due to low glacier content. The physics-informed inputs and losses were introduced to help counter this imbalance.
+
+\subsection{Measuring Network Performance}
+\label{sec:metrics}
+To comprehensively evaluate the performance of our segmentation models, we employ several standard metrics. While Intersection over Union (IoU) serves as our primary metric for overall segmentation accuracy, we also utilize Precision and Recall to provide a detailed understanding of model behavior.
+
+\subsubsection{Intersection over Union (IoU)}
+The Intersection over Union (IoU), also known as the Jaccard Index, measures the overlap between the predicted segmentation mask and the ground truth mask. It is defined as the ratio of the area of intersection to the area of union between the predicted and ground truth sets, as illustrated in Figure \ref{fig:iou}.
+
+\begin{equation}
+	IoU = \frac{|A \cap B|}{|A \cup B|} = \frac{TP}{TP + FP + FN}
+\end{equation}
+
+where $A$ is the set of ground truth pixels, $B$ is the set of predicted pixels, $TP$ (True Positives) are correctly classified pixels, $FP$ (False Positives) are background pixels incorrectly classified as the target class, and $FN$ (False Negatives) are target pixels incorrectly classified as background. IoU ranges from 0 to 1, with 1 indicating a perfect match.
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/iou1.png}
+	\caption{Definition of Intersection over Union.}
+	\label{fig:iou}
+\end{figure}
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/iou2.png}
+	\caption{Three examples of different IoU values and what type of performance they represent.}
+\end{figure}
+
+\subsubsection{Precision and Recall}
+Precision and Recall provide complementary insights into model errors.
+\paragraph{Precision} measures the accuracy of positive predictions: of all the pixels the model predicted as glacier ice, what fraction were actually glacier ice? High precision indicates a low false positive rate.
+\begin{equation}
+	Precision = \frac{TP}{TP + FP}
+\end{equation}
+
+\paragraph{Recall} (or Sensitivity) measures the completeness of positive predictions: of all the actual glacier ice pixels, what fraction did the model correctly identify? High recall indicates a low false negative rate.
+\begin{equation}
+	Recall = \frac{TP}{TP + FN}
+\end{equation}
+
+\section{Results and Discussion}
+
+\subsection{Experimental Setup}
+We evaluate our proposed physics-informed data augmentation against two benchmarks to validate its effectiveness. The \textbf{Standard U-Net} \cite{UNet} serves as a baseline, representing a traditional deep learning approach without domain-specific modifications. The \textbf{Boundary-Aware U-Net} \cite{Aryal2023} serves as the state-of-the-art (SOTA) benchmark for this dataset, incorporating a specialized loss function for boundary optimization.
+
+Our proposed method extends the SOTA Boundary-Aware architecture by augmenting the input space with physics-derived terrain features. We evaluate two configurations:
+\begin{itemize}
+	\item \textbf{Ours (Flow Only):} Adds only the Topographic Flow Accumulation channel to test the impact of global flow dynamics.
+	\item \textbf{Ours (Full Physics):} Integrates all four physics channels (Flow Accumulation, TPI, Roughness, Curvature) to capture both global flow paths and local surface geometry.
+\end{itemize}
+
+\subsection{Quantitative Analysis}
+Table \ref{tab:combined_results} presents the comparative performance of all models. The results demonstrate that incorporating physics-informed features yields an IoU increase of \textbf{9.98 percentage points (27.8\% relative improvement)} for Debris-Covered Ice. The loss plot for the best Clean Ice Physics model is shown in Figure \ref{fig:ci_loss_plot}.
+
+\begin{table}[H]
+	\caption{Comparative performance of glacier segmentation models. All values are in percentages (\%). Best results are highlighted in bold.}
+	\label{tab:combined_results}
+	\centering
+	\begin{tabular}{|l|c|c|c|c|c|c|}
+		\hline
+		                                       & \multicolumn{3}{c|}{\textbf{Debris-Covered Ice}} & \multicolumn{3}{c|}{\textbf{Clean Ice}}                                                                     \\ \hline
+		\textbf{Model}                         & \textbf{IoU}   & \textbf{Prec.} & \textbf{Rec.}  & \textbf{IoU}                            & \textbf{Prec.}                                   & \textbf{Rec.}  \\ \hline
+		Standard U-Net                         & 28.50          & -              & -              & 65.60                                   & -                                                & -              \\ \hline
+		Boundary-Aware (SOTA) \cite{Aryal2023} & 35.94          & 51.97          & 53.81          & 68.17                                   & 81.59                                            & 80.55          \\ \hline
+		Ours (Flow Only)                       & 38.50          & 58.90          & 52.60          & 63.50                                   & 78.90                                            & 76.40          \\ \hline
+		\textbf{Ours (Full Physics)}           & \textbf{45.92} & \textbf{71.89} & \textbf{55.96} & \textbf{71.22}                          & \textbf{85.39}                                   & \textbf{81.10} \\ \hline
+	\end{tabular}
+\end{table}
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/ci_phys_loss_epoch.png}
+	\caption{Loss plot for the best Clean Ice Physics model.}
+	\label{fig:ci_loss_plot}
+\end{figure}
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/dci_phys_loss_epoch.png}
+	\caption{Loss plot for the best Debris Ice Physics model.}
+	\label{fig:dci_loss_plot}
+\end{figure}
+
+\begin{figure}[htbp] \centering
+	\begin{subfigure}{\linewidth}
+		\includegraphics[width=\linewidth]{figures/ci_good.png}
+		\caption{Good prediction}
+		\label{fig:ci_good}
+	\end{subfigure}
+	\vspace{1em}
+	\begin{subfigure}{\linewidth}
+		\includegraphics[width=\linewidth]{figures/ci_mid.png}
+		\caption{Medium quality prediction}
+		\label{fig:ci_mid}
+	\end{subfigure}
+	\caption{Examples of good and medium quality predictions for Clean Ice (CI).}
+	\label{fig:ci_prediction_examples}
+\end{figure}
+\begin{figure}[htbp] \centering
+	\begin{subfigure}{\linewidth}
+		\includegraphics[width=\linewidth]{figures/dci_good.png}
+		\caption{Good prediction}
+		\label{fig:dci_good}
+	\end{subfigure}
+	\vspace{1em}
+	\begin{subfigure}{\linewidth}
+		\includegraphics[width=\linewidth]{figures/dci_mid.png}
+		\caption{Medium quality prediction}
+		\label{fig:dci_mid}
+	\end{subfigure}
+	\caption{Examples of good and medium quality predictions for Debris-Covered Ice (DCI).}
+	\label{fig:dci_prediction_examples}
+\end{figure}
+
+The Full Physics model achieves the highest performance across all metrics. Notably, it improves the Intersection over Union (IoU) for Debris-Covered Ice by \textbf{+9.98 percentage points} over the state-of-the-art Boundary-Aware baseline (45.92\% vs. 35.94\%). This confirms that the added terrain features provide critical discriminative cues that help the network distinguish debris-covered ice from the surrounding background, a distinction that is often spectrally ambiguous. The loss plot for the best Debris Ice Physics model is shown in Figure \ref{fig:dci_loss_plot}.
+
+The ``Flow Only'' configuration provided valuable insights: while it improved Debris-Covered Ice segmentation (38.50\% IoU) compared to the SOTA, it exhibited a slight reduction in Clean Ice performance. This suggests that while flow accumulation effectively highlights potential glacier paths (aiding debris detection), relying on it exclusively might introduce noise or over-constrain clean ice regions. However, this characteristic was effectively balanced when combined with the local geomorphometric features (TPI, Roughness, Curvature) in the ``Full Physics'' model, leading to superior performance in both classes. The four physics-informed channels effectively guide the model toward physically plausible glacier paths and steeper terrain, countering the severe class imbalance.
+
+\section{Conclusion}
+The experimental results demonstrate that our proposed physics-informed data augmentation leads to a \textbf{9.98 percentage point improvement (27.8\% relative improvement)} in debris-covered ice segmentation performance. The use of Topographic Flow Accumulation alone provided a strong foundation by modeling global flow dynamics, while the integration of local terrain features (TPI, Roughness, Curvature) further enhanced the model's accuracy by capturing fine-grained surface geometry.
+
+Future work will explore the application of these techniques to other segmentation architectures and the inclusion of additional physics-based features. Additionally, further investigation into the optimal weighting and normalization of these physics channels could yield even greater performance gains. As the model architecture was kept the same to make a fair comparison between our contributions and the baselines, there is also room for hyperparameter searching to further push the performance of the model predictions.
+
+\section{Chapter Contributions}
+This chapter implements and evaluates the second physics-guided strategy proposed in this thesis: \textbf{designing custom physics-informed data augmentation algorithms to enrich the feature space of limited datasets}.
+
+To address the ambiguity of debris-covered glaciers in multispectral imagery, we developed a custom data augmentation pipeline grounded in the physics of ice flow. Rather than relying solely on spectral data, our method enhances the state-of-the-art segmentation model \cite{Aryal2023} by augmenting the input data with physically significant terrain attributes. Specifically, we derived features such as flow accumulation, TPI, roughness, and curvature from DEM data and integrated them as additional input channels. This approach successfully leverages physical domain knowledge to enhance the model's ability to distinguish debris-covered ice from the background, a task that has been proven to be challenging for neural network models and glaciologists alike.
+
+The complete implementation and experimental configurations are publicly available at \url{https://github.com/DeveloperJose/Python-Glacier-Mapping-by-Segmentation} to support reproducibility and enable further research development.

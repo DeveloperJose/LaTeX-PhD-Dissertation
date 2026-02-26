@@ -1,0 +1,310 @@
+\chapter{Integrating Glacier Dynamics with Physics-Informed Loss Functions for Glacier Segmentation}
+
+\section{The Importance of Incorporating Glacier Dynamics for Segmentation}
+Building on the physics-informed data augmentation approach from the previous chapter, this section introduces a glacier dynamics-guided enhancement strategy. By incorporating temporal data, specifically glacier velocity, we can model glaciers as dynamic systems that evolve over time. While static terrain analysis provides valuable insights into potential flow paths, it lacks information about the actual movement of the ice. Integrating glacier dynamics allows the model to distinguish between actively flowing ice and stationary features that may have similar spectral or topographic characteristics. By integrating temporal constraints into the model training, we can further enhance segmentation performance beyond what is possible with static terrain analysis alone.
+
+\section{Background: Relevant Concepts}
+This chapter builds directly upon the U-Net architecture and the boundary-aware learning framework discussed in Chapter 3. The key conceptual shift here is moving from purely data-driven feature extraction (even with physics-informed augmentation) to a constraint-based learning approach where the model is explicitly penalized for violating physical laws governing glacier flow.
+
+\section{Motivation: Limitations of Data-Driven Dynamics}
+Direct integration of physics constraints into the loss function provides an additional mechanism for guiding network training beyond data-driven supervision. This approach implements the third strategy from the thesis framework: physics-informed loss functions. By embedding physical laws directly into the optimization objective, we can penalize predictions that are physically implausible, even if they match the labeled data in some areas.
+
+While simply adding velocity data as input channels (as explored in Chapter 3 with static features) provides the network with more information, it does not guarantee that the network respects the underlying physical principles. For example, a network might learn to associate high velocity with ice, but it might not strictly enforce the constraint that ice must flow downhill or that flow direction should align with the terrain gradient. By explicitly penalizing violations of these physical laws in the loss function, we can guide the network towards solutions that are not only accurate but also physically consistent.
+
+\section{\texorpdfstring{A Foundational Contribution:\\ A Generalizable Pipeline for Fusing Dynamic and Static Geospatial Datasets}{A Foundational Contribution: A Generalizable Pipeline for Fusing Dynamic and Static Geospatial Datasets}}
+A foundational contribution of this work is the development of a robust, generalizable pipeline for fusing dynamic and static geospatial datasets. While static terrain data (e.g., elevation) is spatially consistent, integrating temporal velocity data from different coordinate systems and resolutions presents significant engineering challenges.
+
+To address this, we engineered a production-ready pipeline that automates the extraction, alignment, and validation of glacier velocity data. The system is designed to process arbitrary geospatial inputs, making it adaptable for future sensors or regions. The data fusion process follows the five-stage pipeline illustrated in \textbf{Figure \ref{fig:velocity_pipeline}} and detailed below:
+
+\begin{figure}[htbp]
+	\centering
+	\resizebox{\textwidth}{!}{%
+		\begin{tikzpicture}[
+				node distance=2cm,
+				auto,
+				block/.style={
+						rectangle,
+						draw,
+						fill=blue!10,
+						text width=3cm,
+						text centered,
+						rounded corners,
+						minimum height=4em
+					},
+				line/.style={
+						draw,
+						-latex,
+						thick
+					},
+				data/.style={
+						trapezium,
+						trapezium left angle=70,
+						trapezium right angle=110,
+						draw,
+						fill=green!10,
+						text width=2.5cm,
+						text centered,
+						minimum height=3em
+					}
+			]
+			% Nodes
+			\node [data] (input) {Landsat Image Metadata};
+			\node [block, right=1.5cm of input] (discovery) {\textbf{1. Discovery} \\ Query Datacube Catalog};
+			\node [data, above=1.0cm of discovery, fill=gray!10] (catalog) {ITS\_LIVE \\ Catalog JSON};
+
+			\node [block, right=1.5cm of discovery] (alignment) {\textbf{2. Alignment} \\ 7-Year Median Aggregation};
+			\node [data, above=1.0cm of alignment, fill=gray!10] (window) {Time Window \\ (2002-2008)};
+
+			\node [block, below=1.5cm of alignment] (reproject) {\textbf{3. Reprojection} \\ Cross-Zone Transform};
+			\node [block, left=1.5cm of reproject] (resample) {\textbf{4. Resampling} \\ Bilinear Interpolation};
+			\node [block, left=1.5cm of resample] (qa) {\textbf{5. QA} \\ Masking \& Clipping};
+
+			\node [data, below=1.5cm of qa] (output) {Aligned Velocity Tensor};
+
+			% Edges
+			\path [line] (input) -- (discovery);
+			\path [line] (catalog) -- (discovery);
+			\path [line] (discovery) -- (alignment);
+			\path [line] (window) -- (alignment);
+			\path [line] (alignment) -- (reproject);
+			\path [line] (reproject) -- (resample);
+			\path [line] (resample) -- (qa);
+			\path [line] (qa) -- (output);
+		\end{tikzpicture}
+	}
+	\caption{The automated data fusion pipeline for integrating ITS\_LIVE velocity datacubes with Landsat imagery. The system handles spatial discovery, temporal aggregation, and cross-zone reprojection to generate a pixel-aligned velocity tensor.}
+	\label{fig:velocity_pipeline}
+\end{figure}
+
+\begin{enumerate}
+	\item \textbf{Datacube Discovery and Ranking:}
+	      For every Landsat satellite image, the system queries the ITS\_LIVE datacube catalog to find all overlapping velocity products. Unlike simple point-based lookups, we perform a geometric intersection between the satellite image footprint and the datacube boundaries. Qualifying datacubes are then ranked by overlap percentage, ensuring the model prioritizes the most complete data sources for each specific glacier.
+
+	\item \textbf{Temporal Alignment (7-Year Median):}
+	      Glacier flow is dynamic and seasonal. To obtain a robust signal that aligns with the ICIMOD ground truth labels (centered around 2005), we extract velocity data from a 7-year window (2002--2008). We compute the pixel-wise temporal median for this period. This statistical aggregation filters out transient noise, seasonal fluctuations, and measurement outliers, yielding a stable representation of the glacier's dominant flow pattern.
+
+	\item \textbf{Cross-Zone Reprojection:}
+	      A major challenge in large-scale geospatial analysis is the mismatch of Coordinate Reference Systems (CRS). Landsat images and ITS\_LIVE datacubes often reside in different UTM zones. Our pipeline automatically detects these mismatches and performs a mathematically rigorous reprojection, transforming the velocity vectors into the target Landsat coordinate system while preserving their magnitude and directional correctness.
+
+	\item \textbf{Spatial Resampling:}
+	      The raw velocity data is provided at a 120m resolution, which is coarser than the 30m Landsat imagery. We upsample the velocity grid using bilinear interpolation to match the spatial resolution and pixel grid of the satellite imagery. This ensures that every pixel in the neural network input tensor has a corresponding, spatially aligned velocity vector.
+
+	\item \textbf{Quality Assurance and Masking:}
+	      Real-world sensor data often contains artifacts. The pipeline applies a validity mask to flag pixels where velocity data is missing or statistically unreliable. Furthermore, we enforce physical plausibility constraints, clipping extreme values (e.g., errors $>$ 50,000 m/yr) that represent sensor noise rather than physical ice movement.
+\end{enumerate}
+
+This pipeline processes 202 glacier images across the Hindu Kush Himalaya, generating a 4-channel velocity product ($v_{magnitude}, v_x, v_y, mask$) that is perfectly aligned with our spectral and topographic data. Examples of the velocity magnitude are shown in Figure \ref{fig:vel_mag_examples}, the X-component of the velocity is shown in Figure \ref{fig:vel_x_examples}, and the Y-component of the velocity is shown in Figure \ref{fig:vel_y_examples}.
+
+\begin{figure}[htbp]
+	\centering
+	% \begin{subfigure}[b]{\textwidth}
+	% 	\includegraphics[width=\textwidth]{figures/rgb_velocity_magnitude_triptych.png}
+	% 	\caption{Satellite image}
+	% \end{subfigure}
+	% \par\bigskip
+	\begin{subfigure}[b]{\textwidth}
+		\includegraphics[width=\textwidth]{figures/image125_triptych_velocity_magnitude.png}
+		% \caption{Image 125 Detail}
+	\end{subfigure}
+	\caption{Example of the Velocity Magnitude (overall flow speed) of a satellite image. From left to right, the RGB satellite image, the velocity magnitude data, and the data overlaid on top of the satellite image.}
+	\label{fig:vel_mag_examples}
+\end{figure}
+
+\begin{figure}[htbp]
+	% \centering
+	% \begin{subfigure}[b]{\textwidth}
+	% 	\includegraphics[width=\textwidth]{figures/rgb_velocity_x_triptych.png}
+	% 	\caption{RGB Context}
+	% \end{subfigure}
+	% \par\bigskip
+	\begin{subfigure}[b]{\textwidth}
+		\includegraphics[width=\textwidth]{figures/image125_triptych_velocity_vx.png}
+		% \caption{Image 125 Detail}
+	\end{subfigure}
+	\caption{Example of the Velocity X-Component (East-West flow) of a satellite image. From left to right, the RGB satellite image, the velocity x-component data, and the data overlaid on top of the satellite image.}
+	\label{fig:vel_x_examples}
+\end{figure}
+
+\begin{figure}[htbp]
+	\centering
+	% \begin{subfigure}[b]{\textwidth}
+	% 	\includegraphics[width=\textwidth]{figures/rgb_velocity_y_triptych.png}
+	% 	\caption{RGB Context}
+	% \end{subfigure}
+	% \par\bigskip
+	\begin{subfigure}[b]{\textwidth}
+		\includegraphics[width=\textwidth]{figures/image125_triptych_velocity_vy.png}
+		% \caption{Image 1205 Detail}
+	\end{subfigure}
+	\caption{Example of the Velocity Y-Component (North-South flow) of a satellite image. From left to right, the RGB satellite image, the velocity y-component data, and the data overlaid on top of the satellite image.}
+	\label{fig:vel_y_examples}
+\end{figure}
+%
+% \begin{figure}[htbp]
+% 	\centering
+% 	\includesvg[width=0.8\linewidth]{figures/coverage_map.svg}
+% 	\caption{Velocity data coverage map indicating valid data regions for the same region in the previous figures.}
+% 	\label{fig:coverage_map}
+% \end{figure}
+
+
+\section{Problem Formulation and Evaluation}
+
+\subsection{Glacier Segmentation with Dynamic Data}
+We extend the problem formulation from Chapter 3 to include dynamic features. The input is a concatenation of spectral, physics-informed data augmentation, and glacier dynamics channels, while the output remains a three-class segmentation mask. The inputs and outputs are detailed in Table \ref{tab:ch4_inputs_outputs}.
+
+\begin{table}[H]
+	\caption{Extended problem formulation with static and dynamic physics inputs.}
+	\label{tab:ch4_inputs_outputs}
+	\centering
+	\begin{tabular}{|l|l|l|>{\raggedright\arraybackslash}p{4cm}|}
+		\hline
+		\textbf{Role}                               & \textbf{Component} & \textbf{Unit} & \textbf{Description}                              \\ \hline
+		% \multicolumn{1}{|c|}{\textbf{Input ($X$)}}  & Bands 1-7          & $\mu m$       & Landsat-7 Multispectral bands.                    \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Channels 1-13      & -             & (Detailed in Table \ref{tab:ch3_inputs_outputs}). \\ \cline{2-4}
+		% \multicolumn{1}{|c|}{}                      & Elevation          & meters        & Terrain height.                                   \\ \cline{2-4}
+		% \multicolumn{1}{|c|}{}                      & Slope              & degrees       & Terrain steepness.                                \\ \cline{2-4}
+		% \multicolumn{1}{|c|}{}                      & Flow Accum.        & count         & Simulated flow path.                              \\ \cline{2-4}
+		% \multicolumn{1}{|c|}{}                      & TPI                & meters        & Topographic Position Index.                       \\ \cline{2-4}
+		% \multicolumn{1}{|c|}{}                      & Roughness          & meters        & Surface irregularity.                             \\ \cline{2-4}
+		% \multicolumn{1}{|c|}{}                      & Curvature          & $m^{-1}$      & Surface curve geometry.                           \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Vel. Mag.          & m/yr          & Speed of ice flow.                                \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Vel. X ($v_x$)     & m/yr          & East-West flow component.                         \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Vel. Y ($v_y$)     & m/yr          & North-South flow component.                       \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Mask               & 0/1           & Data validity flag.                               \\ \hline
+		\multicolumn{1}{|c|}{\textbf{Output ($Y$)}} & Class 0            & Label         & Background.                                       \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Class 1            & Label         & Clean Ice.                                        \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                      & Class 2            & Label         & Debris-Covered Ice.                               \\ \hline
+	\end{tabular}
+\end{table}
+
+\subsection{Measuring Network Performance}
+Consistent with Chapter 3, we evaluate performance using Intersection over Union (IoU), Precision, Recall, and Confusion Matrix analysis. These metrics allow us to quantify the specific impact of adding dynamic information, particularly on the reduction of false positives (e.g., stationary rock features) and the improved delineation of active ice boundaries. Please refer to Section \ref{sec:metrics} in Chapter 3 for detailed definitions of these metrics.
+
+\section{Proposed Approach: Integrating Glacier Dynamics with Physics-Informed Loss Functions}
+We integrated glacier velocity data into the glacier segmentation dataset presented previously as 4 new additional channels: Velocity Magnitude (overall glacier flow speed in m/year), Velocity X-Component (East-west flow direction and magnitude), Velocity Y-Component (North-south flow direction and magnitude), and a Velocity Mask (binary mask used to inform the model where velocity data was either not found or was invalid).
+
+% \subsection{Multi-Channel Velocity Integration}
+% The velocity data is integrated into the glacier segmentation pipeline as a 4-band product providing complementary dynamic information to static terrain features.
+
+% \subsubsection{Channel Architecture}
+% The velocity integration provides four distinct channels:
+%
+%
+% This multi-channel approach preserves both magnitude and directional information while maintaining explicit data quality tracking through the mask channel.
+
+% \subsection{Combined Static-Dynamic Physics}
+% The integration of static terrain-based physics from Chapter 3 with dynamic velocity physics creates a comprehensive multi-physics enhancement approach. This combination addresses both the underlying terrain constraints and the temporal dynamics of glacier systems.
+
+% \subsubsection{Architecture Integration}
+% The combined physics approach integrates multiple data types into a unified input representation:
+%
+% \paragraph{Landsat Spectral} 7 bands of multispectral imagery
+% \paragraph{DEM Features} Elevation and slope information
+% \paragraph{Static Physics} Flow accumulation, TPI, roughness, curvature
+% \paragraph{Dynamic Physics} Velocity magnitude, components, and validity mask
+%
+% This 10-channel input architecture provides the network with comprehensive information about both the static terrain constraints and dynamic glacier behavior, enabling more informed segmentation decisions.
+%
+% \subsubsection{Training Modifications}
+% The integration of velocity data requires specific modifications to the training pipeline:
+%
+% \paragraph{Channel Normalization} Selective normalization preserving binary mask values
+% \paragraph{Semantic Selection} Channel group management for flexible experimentation
+% \paragraph{Quality Handling} Graceful degradation for missing or invalid velocity data
+% \paragraph{Hyperparameter Tuning} Optimized learning rates and regularization for multi-modal input
+%
+% The training framework maintains compatibility with existing U-Net architecture \cite{UNet} while accommodating the enhanced input representation.
+
+\subsection{Proposed Physics-Informed Loss Function}
+Our primary contribution in this chapter is the development of a multi-component loss function that integrates glacier dynamics. This was achieved in two stages: first, by correcting and standardizing the multi-task learning framework of the baseline model, and second, by introducing a novel physics-informed velocity loss term.
+
+\subsubsection{Correcting the Multi-Task Loss Weighting}
+The baseline model \cite{Aryal2023} combined a \textbf{Dice loss} for region-based accuracy and a \textbf{Boundary loss} for edge definition. The Dice Loss is defined as \cite{Dice1945}:
+\begin{equation}
+	L_{Dice} = 1 - \frac{2 |A \cap B|}{|A| + |B|}
+\end{equation}
+where A and B are the predicted and ground truth segmentation masks, respectively. The Boundary loss is a distance metric based on the boundaries of the segmentation masks \cite{Kervadec2019Boundary}. It is defined as:
+\begin{equation}
+	L_{Boundary} = \int_{\partial G} \phi_G(p) dp
+\end{equation}
+where $\partial G$ is the boundary of the ground truth segmentation and $\phi_G(p)$ is a distance map computed from the predicted segmentation. It attempted to balance these two components using a learnable uncertainty weighting scheme based on the following equation:
+\begin{equation}
+	L_{Total} = \frac{1}{2\sigma_1^2} L_{Dice} + \frac{1}{2\sigma_2^2} L_{Boundary} + |\log(\sigma_1 \sigma_2)|
+\end{equation}
+However, the final regularization term is a non-standard formulation that is problematic because it penalizes sigmas that are either very large or very small. The term $|\log(\sigma_1 \sigma_2)|$ approaches infinity as the product of the sigmas approaches both zero and infinity. This effectively forces the product $\sigma_1 \sigma_2$ to remain close to their initial values, preventing the network from learning to dynamically prioritize one loss component over the other. For instance, an optimal training strategy might involve focusing on the region-based $L_{Dice}$ in the early stages and later refining the edges using the $L_{Boundary}$. The original loss function's structure restricts this dynamic learning process by ``locking'' the weights.
+
+Our first step was to replace this with the standard, well-established uncertainty weighting method proposed by Kendall et al. \cite{Kendall2018}. For each component of the total loss (Dice, Boundary, and our new Velocity loss), the final loss is calculated as:
+\begin{equation}
+	L_{Total} = \sum_{i} \left( \frac{1}{2\sigma_i^2} L_i + \frac{1}{2}\log(\sigma_i^2) \right)
+\end{equation}
+where $L_i$ is the individual loss component (e.g., $L_{Dice}$) and $\sigma_i$ is a learnable parameter representing the uncertainty of that task. This formulation allows the model to automatically learn the optimal balance between the different loss terms by down-weighting tasks with higher uncertainty. This correction provides a more stable and theoretically sound foundation for multi-objective optimization.
+
+\subsubsection{A Simplified Physics-Informed Velocity Loss}
+With a stable multi-task framework in place, we introduced a third loss component to incorporate glacier dynamics. Instead of relying on complex mathematical formulations, we implemented a simplified velocity-aware loss function grounded in the statistical analysis of our training data. Our analysis confirms a distinct separation in flow dynamics: background terrain features are statistically stationary, with a median velocity of approximately 2.06 m/yr and a tight distribution (75th percentile at 3.16 m/yr). In contrast, glacier ice exhibits significantly higher motion, with Clean Ice and Debris-Covered Ice showing mean velocities of 19.87 m/yr and 21.86 m/yr, respectively.
+
+Guided by Kolmogorov-Smirnov tests (see Table \ref{tab:ks_dynamic} in Appendix \ref{sec:ks_tests}), these distinct velocity profiles support a straightforward logic: if the network's prediction contradicts these physical trends, it is likely incorrect.
+
+The logic is grounded in a single, statistically robust check:
+\begin{itemize}
+	\item If the network predicts \textbf{Background} (static terrain), but the velocity is \textbf{high}, the prediction is penalized. (Moving things are almost certainly ice).
+\end{itemize}
+
+We deliberately exclude a penalty for stationary ice, as our analysis showed that a significant portion of valid glacier ice (e.g., stagnant tongues) exhibits near-zero velocity. To handle the high dynamic range of glacier speeds (0 to $>$3000 m/yr), we employ a sigmoid-based probability function centered at the background's 75th percentile (3.16 m/yr). This calculates a ``Probability of Motion'' ($P_{moving}$) for each pixel. The loss term penalizes the network specifically when it assigns a high probability to the Background class on a pixel where $P_{moving} \approx 1$. This approach effectively teaches the network to distinguish glaciers not just by their appearance, but by their movement, without penalizing it for correctly identifying stagnant ice.
+
+\section{Experimental Results and Discussion}
+
+\subsection{Experimental Setup}
+To isolate the impact of incorporating dynamic glacier information, we compare our proposed dynamic physics-informed model against the baselines and the best-performing static model from Chapter 3.
+
+The evaluation includes the following configurations:
+\begin{itemize}
+	\item \textbf{Standard U-Net:} The baseline deep learning model \cite{UNet}.
+	\item \textbf{Boundary-Aware U-Net (SOTA):} The state-of-the-art model for this dataset \cite{Aryal2023}.
+	\item \textbf{Ours (Velocity Channels Only)}: The best performing model from Chapter 3, with only the Landsat bands and velocity information as an additional channel without the velocity loss or any physics-informed data augmentation.
+	\item \textbf{Ours (Velocity Channels + Loss):} The proposed model in this chapter, which adds the physics-informed velocity loss alongside the velocity channel.
+	\item \textbf{Ours (Complete Physics-Informed):} Our final proposed model, which integrates the physics-informed data augmentation from Chapter 3 with the dynamic velocity loss from this chapter.
+\end{itemize}
+
+\subsection{Quantitative Analysis}
+Table \ref{tab:ch4_combined_results} presents the comparative results.
+
+\begin{table}[H]
+	\caption{Comparative performance including velocity physics integration. All values are in percentages (\%).}
+	\label{tab:ch4_combined_results}
+	\centering
+	\begin{tabular}{|l|c|c|c|c|c|c|}
+		\hline
+		                                       & \multicolumn{3}{c|}{\textbf{Debris-Covered Ice}} & \multicolumn{3}{c|}{\textbf{Clean Ice}}                                                                     \\ \hline
+		\textbf{Model}                         & \textbf{IoU}                                     & \textbf{Prec.}                          & \textbf{Rec.}  & \textbf{IoU}   & \textbf{Prec.} & \textbf{Rec.}  \\ \hline
+		Standard U-Net                         & 28.50                                            & -                                       & -              & 65.60          & -              & -              \\ \hline
+		Boundary-Aware (SOTA) \cite{Aryal2023} & 35.94                                            & 51.97                                   & 53.81          & \textbf{68.17} & 81.59          & 80.55          \\ \hline
+		Ours (Velocity Channels Only)          & 32.40                                            & 70.25                                   & 37.56          & 70.78          & \textbf{82.27} & 83.52          \\ \hline
+		Ours (Velocity Channels + Loss)        & 41.91                                            & 66.40                                   & 53.20          & 61.83          & 64.90          & \textbf{92.90} \\ \hline
+		Ours (Complete Physics-Informed)       & \textbf{46.07}                                   & \textbf{71.95}                          & \textbf{56.16} & 65.85          & 72.36          & 87.98          \\ \hline
+	\end{tabular}
+\end{table}
+
+The results in Table \ref{tab:ch4_combined_results} demonstrate a clear progression in model performance. While adding velocity data as input channels provides a \textbf{3.90 percentage point improvement (13.7\% relative gain)} over the Standard U-Net baseline, the inclusion of the physics-informed velocity loss yields a further \textbf{9.51 percentage point increase (29.4\% relative gain)} over the channels-only approach, demonstrating that enforcing physical consistency is more effective than passive feature addition. Critically, our final model, which combines the physics-informed data augmentation strategies from Chapter 3 with the dynamic velocity loss function from this chapter, achieves a new state-of-the-art for Debris-Covered Ice segmentation with an IoU of 46.07\%, representing a relative improvement of over \textbf{28\%} compared to the previous state-of-the-art baseline. This \textbf{28.2\%} relative improvement underscores the value of a holistic physics-guided approach that informs the model both through its input data and its learning objective.
+
+While Debris-Covered Ice performance surged to state-of-the-art levels, achieving an IoU of 46.07\% (a \textbf{28.2\%} relative improvement), Clean Ice performance remained robust with an IoU of 65.85\%. A key observation is the change in Clean Ice precision from 85.39\% to 72.36\%, which suggests a shift in the model's classification strategy. This outcome highlights the model's strong focus on the more challenging Debris-Covered Ice class, where the physics-informed loss provides benefits of \textbf{10.13 percentage points (28.2\% relative improvement)} over the baseline.
+
+We hypothesize that several factors may contribute to this trade-off, which require further investigation. From a \textbf{data perspective}, the resolution mismatch between the 120m velocity data and the 30m satellite imagery could introduce boundary artifacts. Additionally, as noted by Aryal et al. \cite{Aryal2023}, the ground truth labels themselves have inherent inaccuracies, which could challenge a model being explicitly guided by a physics-informed loss function. In terms of \textbf{network optimization}, the physics-informed velocity loss, which penalizes background predictions on moving terrain, may encourage higher recall at the expense of precision. Confirming these hypotheses is a key area for future work.
+
+The velocity-informed loss is designed to reduce false negatives on moving ice by penalizing background predictions proportionally to observed speed. The methodology establishes a principled way to inject dynamics directly into training, complementing the static terrain analysis.
+%
+\section{Conclusions and Future Directions}
+The velocity-aware loss extends the static physics augmentation by coupling segmentation decisions to observed glacier motion, suppressing background false negatives where ice is moving. Future work includes tighter integration with higher-resolution velocity products, adaptive masking for sparsely observed regions, and exploring alternative dynamic constraints (e.g., mass conservation penalties) to further align predictions with glacier physics.
+
+\section{Chapter Contributions}
+This chapter implements and evaluates the third physics-guided strategy proposed in this thesis: \textbf{integrating physics-informed terms directly into the loss functions of existing models (e.g., U-Nets)}.
+
+This chapter makes two distinct contributions:
+
+\begin{enumerate}
+	\item \textbf{Development of a Generalizable Geospatial Data Fusion Pipeline:} We developed a production-ready pipeline to fuse dynamic ITS\_LIVE glacier velocity data with the static HKH glacier dataset. This methodology solves significant engineering challenges related to multi-source data integration, temporal alignment, and cross-UTM-zone reprojection. It is designed to be adaptable to any geospatial data in standard formats (e.g., GeoTIFF, shapefiles), providing a critical tool for future research and a pathway to integrate higher-resolution satellite imagery to overcome the limitations of the Landsat 7 data.
+
+	\item \textbf{Development of a Physics-Informed Loss Function Strategy:} We proposed and evaluated a novel loss function that penalizes predictions violating physical laws of glacier flow (specifically, classifying moving terrain as background). By integrating this loss into the U-Net training, we demonstrated that enforcing physical consistency leads to more robust segmentation performance, particularly in distinguishing active ice from static terrain features, surpassing the benefits of simply adding velocity data as input channels.
+\end{enumerate}
+
+The complete implementation and experimental configurations are publicly available at \url{https://github.com/DeveloperJose/Python-Glacier-Mapping-by-Segmentation} to support reproducibility and enable further research development.

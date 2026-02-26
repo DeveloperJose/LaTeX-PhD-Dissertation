@@ -1,0 +1,173 @@
+\chapter{Introduction}
+
+\section{The Data-Intensive Nature of Neural Networks}
+Deep neural networks have become the state-of-the-art in machine learning, achieving leading performance in image \cite{StableDiffusion1, YOLOv1, EfficientNet}, text \cite{BERT, LSTM}, and video processing tasks across numerous disciplines. This success is driven by advances in optimization and training methods \cite{LeCun2015}. From large language models like GPT-3 \cite{GPT3} to object detection in self-driving cars \cite{SelfDriving1}, the impact of deep learning is widespread. However, the quantity and quality of data significantly impact network performance.
+
+% While deep neural networks often require vast amounts of training data, many real-world phenomena, particularly in scientific and engineering domains, are also governed by fundamental physical laws with known mathematical representations. Integrating these physical principles into neural networks offers approaches to potentially enhance their performance and physical consistency.
+
+\section{The Challenge of Data Acquisition}
+Data acquisition is a cornerstone of machine learning. Without sufficient high-quality data, models cannot be effectively trained. The scale of data required by modern architectures is immense. For example, GPT-3 was trained on 45 terabytes of text \cite{GPT3}, while Google's JFT-300M dataset contains 300 million images \cite{MLPMixer}. While large datasets for common tasks like RGB image classification are sometimes publicly available \cite{ImageNet, COCO}, specialized fields such as neuroscience, geology, and medicine often lack such resources. In these domains, high-quality datasets are often difficult to gather, interpret, and curate for effective learning, and data collection may require expert knowledge, specialized equipment, and significant time and financial investment, creating a bottleneck that limits the application of deep learning to new scientific frontiers.
+
+\section{Few-Shot Learning: Maximizing Performance With Limited Data}
+To address the challenges of data scarcity, the field of ``Few-Shot Learning'' has emerged \cite{Wang2020}. The goal of few-shot learning is to train effective deep neural networks using a minimal amount of labeled data, thereby making deep learning more accessible. These approaches typically adapt a component of the traditional training pipeline to perform well with limited samples. The three main strategies are \textbf{transfer learning} \cite{Pan2010}, \textbf{data augmentation} \cite{Shorten2019}, and \textbf{meta-learning} \cite{Hospedales2022}.
+
+Although we present these approaches as separate fields in the area of ``few-shot learning'', it is very common to combine multiple approaches as part of your final model to maximize performance.
+
+\paragraph{Transfer Learning}
+Transfer learning involves adapting a pre-trained model to a new, related problem. This is typically done by fine-tuning a model that has been trained on a large dataset, such as ImageNet. While effective, the success of transfer learning depends on the similarity between the source and target domains. For specialized datasets, such as those in geology or medicine, finding a suitable pre-trained model can be challenging.
+
+\paragraph{Data Augmentation}
+Data augmentation techniques generate new training samples from an existing dataset. For images, common methods include rotation, cropping, and color adjustments. However, these transformations must be carefully chosen to be relevant to the task. For example, flipping a ``6'' in the MNIST dataset might turn it into a ``9,'' leading to incorrect labels \cite{MNIST}. The effectiveness of data augmentation depends on designing transformations that preserve the data's original labels and features.
+
+\paragraph{Meta-Learning}
+Meta-learning, or ``learning to learn,'' aims to train a model on a variety of learning tasks to enable rapid adaptation to new tasks. One approach, Model-Agnostic Meta-Learning (MAML), learns an optimal initialization for a model's weights, allowing it to be fine-tuned with only a few examples \cite{MAML}. Another popular strategy is metric learning, which focuses on learning a distance function to compare data points. Siamese Networks \cite{Siamese1}, Prototypical Networks \cite{PrototypicalNetworks}, and Relation Networks \cite{RelationNet} are all examples of metric learning approaches that have been successfully applied to few-shot learning problems.
+
+\section{Few-Shot Learning By Integrating Physics Into Neural Networks}
+\subsection{Reasoning Behind Integrating Physics}
+\label{Reasoning Behind Integrating Physics}
+Humans excel at learning new concepts by leveraging extensive prior understanding, a capability often lacking in purely data-driven neural networks. This dissertation focuses on integrating physical principles into neural networks to enhance their performance and physical consistency. Physics, as a well-established scientific discipline, offers a wealth of mathematical formulations. Since real-world problems are governed by fundamental physical laws, incorporating these principles provides a complementary approach to purely data-driven methods. By leveraging these governing equations, we can improve model performance without needing additional data, leading the network towards physically consistent and robust solutions.
+
+\paragraph{Scope of Physics Integration in Few-Shot Learning}
+In this dissertation, physics integration is applied exclusively to traditional supervised few-shot learning approaches. While transfer learning and meta-learning are commonly employed strategies for addressing data scarcity, combining them with physics-guided methods was not pursued here. Meta-learning focuses on learning from distributions of tasks to enable rapid adaptation to new problems, whereas transfer learning leverages knowledge from pre-trained models to improve performance on related tasks. Integrating physics into these strategies would require additional considerations, such as designing task- or domain-specific constraints compatible with the meta-learning framework or the source-target domain relationships in transfer learning. Evaluating these combinations was beyond the scope of this work. By focusing on traditional supervised few-shot learning, this thesis emphasizes clear and direct application of physics-guided strategies, allowing for rigorous analysis of their effectiveness across distinct real-world problems. Exploration of physics integration with meta-learning and transfer learning is left as a direction for future research.
+
+\subsection{Physics-Informed Neural Networks (PINNs)}
+\label{Physics Informed Neural Networks}
+There exists an area of study called Physics-Informed Neural Networks (PINNs) \cite{PINNS} where the aim is to integrate physics that can be described by systems of partial differential equations (PDEs) directly into the loss function of a network. Unless working with simulation data, it will be nearly impossible to collect all the variables and data needed to describe how a specific problem behaves exactly at all times. There is just too much data at too many different scales, from quantum effects all the way to space-time gravitational influences. Due to this, scales and times are often discretized when working with these PDEs like when using the Finite Element Method (FEM) to compute solutions for these PDEs. PINNs allow modeling of some of these intrinsic variables in the data using the physical laws (PDEs) governing their interactions to increase model performance.
+
+However, it is essential to acknowledge the boundaries of this methodology. Physics-informed approaches thrive when the underlying dynamics are governed by well-defined, continuous partial differential equations. Their efficacy is challenged by phenomena exhibiting discontinuities, sharp gradients, or stochastic behaviors which are difficult to capture via standard PDE constraints. Furthermore, the reliance on known governing equations limits their applicability in scenarios where the physics are not fully understood or are computationally prohibitive to model explicitly.
+
+\subsection{Contribution: Physics-Guided Strategies}
+\label{sec:physics_guided_strategies}
+In this thesis, we introduce and evaluate three distinct physics-guided strategies for integrating knowledge of physics into a neural network and apply them to different datasets from different disciplines, showing a certain degree of generalizability.
+\begin{itemize}
+	\item Developing hybrid physics-informed network architectures that combine existing models (e.g., LSTMs) with Physics-Informed Neural Networks (PINNs) through two-branch models.
+	\item Designing custom physics-informed data augmentation algorithms to expand limited datasets.
+	\item Integrating physics-informed terms directly into the loss functions of existing models (e.g., U-Nets).
+\end{itemize}
+An overview of these strategies is presented in Figure \ref{fig:thesis_roadmap}.
+
+\begin{figure}[htbp]
+	\centering
+	\resizebox{\textwidth}{!}{%
+		\begin{tikzpicture}[
+				node distance=1.5cm,
+				level 1/.style={sibling distance=5cm},
+				level 2/.style={sibling distance=3cm},
+				box/.style={
+						rectangle,
+						draw,
+						rounded corners,
+						text centered,
+						minimum height=3em,
+						fill=blue!10,
+						text width=3.5cm
+					},
+				root/.style={
+						rectangle,
+						draw,
+						rounded corners,
+						text centered,
+						minimum height=3em,
+						fill=green!10,
+						text width=4cm,
+						font=\bfseries
+					},
+				line/.style={
+						draw,
+						-latex,
+						thick
+					}
+			]
+			\node [root] (root) {Physics-Guided Strategies};
+
+			\node [box, below left=1.5cm and 3cm of root] (strat1) {Hybrid \\ Architecture \\ (Chapter 2)}
+			edge [line, <-] (root);
+
+			\node [box, below=1.5cm of root] (strat2) {Data \\ Augmentation \\ (Chapter 3)}
+			edge [line, <-] (root);
+
+			\node [box, below right=1.5cm and 3cm of root] (strat3) {Loss Function \\ (Chapter 4)}
+			edge [line, <-] (root);
+
+			% Descriptions
+			\node [text width=3.5cm, align=center, below=0.2cm of strat1] {\small LSTM + PINN \\ for Fluid Prediction};
+			\node [text width=3.5cm, align=center, below=0.2cm of strat2] {\small Physics Channels \\ for Glacier Segmentation};
+			\node [text width=3.5cm, align=center, below=0.2cm of strat3] {\small Velocity Loss Term \\ for Glacier Segmentation};
+
+		\end{tikzpicture}
+	}
+	\caption{Overview of the three physics-guided strategies explored in this thesis.}
+	\label{fig:thesis_roadmap}
+\end{figure}
+
+These strategies were applied and evaluated with two specific problems from two different disciplines where physical laws play a crucial role.
+
+The next section will describe those problems, and the last section will describe how the thesis is structured and what the thesis contributions are in more detail.
+
+\section{Specific Problems from Other Disciplines Guided by Physical Laws}
+Our research focused on applying physics to neural networks to improve model performance on problems where underlying physical laws provide strong guidance. We selected problems from two disciplines-Fluid Flow Velocity Prediction in mechanical engineering and Glacier Segmentation in geology-whose data inherently follows the ``laws of physics''.
+
+\subsection{Fluid Flow Velocity Prediction}
+Understanding how fluids flow is critical for the study and the development of airplanes, cars, boats, rockets, and many other mechanical systems. One of the widely researched approaches used to study fluid flow is setting up Computational Fluid Dynamics (CFD) simulations using software developed specifically for that purpose like Ansys Fluent \cite{ANSYS}. It is unfeasible to model every particle of every fluid we are interested in modeling at every scale and every point in space due to computational and time limitations, so it is necessary to define a discretized mesh of finite elements of specific size as shown in \textbf{Figure \ref{fig:cfd_mesh}} below.
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/cfd_mesh.png}
+	\caption{Example of a discretized mesh of finite elements used for a CFD fluid flow simulation. Source: \cite{Perez2022}}
+	\label{fig:cfd_mesh}
+\end{figure}
+
+After deciding the scale which we are interested in modeling and studying, the next step is to define the relevant geometry, fluids, and boundary conditions for the simulation as shown in \textbf{Figures \ref{fig:cfd_geometry} and \ref{fig:cfd_boundary_conditions}} below. Finally, a solver is selected, and the simulation is run for a specific period of time.
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/cfd_geometry.png}
+	\caption{Example of geometry used for a CFD fluid flow simulation. This modeled geometry is for a proposed water-braking mechanism for a pusher sled system used in the Holloman Air Force Base for experiments. Source: \cite{Perez2022}}
+	\label{fig:cfd_geometry}
+\end{figure}
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/cfd_boundary_conditions.png}
+	\caption{Example of boundary conditions used for a CFD fluid flow simulation. These boundary conditions model how the geometry (water-braking scoop) will interact with the water as the pusher sled mechanism pushes the scoop at specific initial velocities. Source: \cite{Perez2022}}
+	\label{fig:cfd_boundary_conditions}
+\end{figure}
+
+One drawback of high-fidelity CFD simulations is their computational expense. While fluid flow datasets exist, many researchers require predictions for specific problems with unique geometries and boundary conditions. Given that fluid flows are well-described by the Navier-Stokes equations-a system of partial differential equations (PDEs)-Physics-Informed Neural Networks \cite{PINNS} offer a powerful approach to leverage this foundational understanding, enhancing model performance and physical consistency. The problem presented in this thesis is a well-posed, laminar flow problem. While simplified compared to turbulent regimes, it serves as an essential proof-of-concept-a ``toy problem'' in the academic sense-to validate the efficacy of our proposed hybrid architecture before applying it to complex, chaotic systems.
+
+\subsection{Glacier Segmentation}
+Glaciers are a vital source of water for people and wildlife across many different regions of the world, as not only do they provide a source of drinking water but also water for watering crops and generating hydroelectric power \cite{GlacierImportance}. As these regions rely heavily on glacial melt as a water source, it is important to monitor and keep track of changes that happen to these glaciers over time.
+
+Multiple satellites such as NASA's Landsat-7, Landsat-8, and Sentinel-2 have captured multispectral images of these glaciers over time. Glaciologists use these images to perform glacier mapping - identifying clean ice, debris-covered ice, and regular rocks through image segmentation. An example is shown in \textbf{Figure \ref{fig:glacier_mapping}} below.
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/glacier_mapping.png}
+	\caption{Example of glacier mapping or segmentation of a satellite image into clean ice and debris-covered ice glaciers. Source: \cite{Aryal2023}}
+	\label{fig:glacier_mapping}
+\end{figure}
+
+However, manually labeling multispectral satellite images to identify clean ice and debris-covered ice glaciers is a very time-consuming task. This is due to two main reasons:
+
+\begin{itemize}
+	\item Satellite images have more channels than the standard three-channel (RGB) in digital cameras, so they are multispectral images and require the usage of specialized tools (like Quantum Geographic Information System (QGIS)) and knowledge about what channels capture which bands of the electromagnetic spectrum to visualize and analyze them properly.
+	\item High-resolution images are difficult to segment as there are too many individual pixels, and although glaciologists use tools such as QGIS to label the images using geometric shapes instead of pixel-by-pixel to speed up the process, it remains time-consuming and difficult to accurately label the borders or boundaries between the clean ice and debris-covered ice specifically due to the amount of fine detail and care needed.
+\end{itemize}
+
+Labeling a single patch of a glacier using Sentinel-2 satellite imagery can take an expert hours, and the Hindu-Kush Himalayas (HKH) glaciers are made up of at least 256 of such patches.\footnote{Estimated effort and patch count from personal communication with a university geology professor; no published source was provided.}
+
+A labeled glacier dataset exists for the Hindu-Kush Himalayas (HKH) region, created by the International Centre for Integrated Mountain Development (ICIMOD) using NASA's Landsat-7 satellite imagery \cite{Bajracharya2011ICIMOD}.
+
+There also exists a dataset of glacier ice velocities created by the National Snow and Ice Data Center containing the surface velocities of major glacier-covered regions in the world including the Hindu-Kush Himalayas (HKH) spanning from 1985 to 2018 and compiled from multiple of NASA's Landsat satellites called the ``Making Earth System Data Records for Use in Research Environments (MEaSUREs) Inter-mission Time Series of Land Ice Velocity and Elevation (ITS\_LIVE) Regional Glacier and Ice Sheet Surface Velocities'' dataset \cite{Gardner2024}. We will use these datasets to evaluate our proposed contributions.
+
+\section{Thesis Contributions}
+This dissertation introduces and evaluates three distinct physics-guided strategies to enhance the performance and physical consistency of neural networks. Each strategy is applied to a challenging real-world problem, demonstrating the power of integrating physical principles into deep learning. The primary contributions are:
+
+\begin{description}
+	\item[\textbf{Hybrid Physics-Informed Model for Fluid Flow Prediction (Chapter 2):}] We propose a novel two-branch neural network combining a Long Short-Term Memory (LSTM) network with a Physics-Informed Neural Network (PINN). This hybrid model is applied to fluid flow velocity prediction, where the LSTM branch learns from sequential simulation data and the PINN branch enforces the Navier-Stokes equations. We demonstrated that this approach achieved \textbf{73.7\%} improvement in U-velocity and \textbf{85.3\%} improvement in V-velocity prediction compared to LSTM-only approaches.
+
+	\item[\textbf{Physics-Informed Data Augmentation for Glacier Segmentation (Chapter 3):}] To address limited labeled satellite imagery for glacier mapping, we developed a custom data augmentation algorithm grounded in ice flow physics. By generating new training samples that are both realistic and physically plausible, our method improves
+	      the performance of a state-of-the-art segmentation model \cite{Aryal2023} without requiring architectural changes. This strategy improved clean-ice IoU from 68.17 to 71.22 (a \textbf{4.5\%} gain) and debris-covered ice IoU from 35.94 to 45.92 (a \textbf{27.8\%} gain) over the baseline.
+
+	\item[\textbf{Physics-Informed Loss Function for Glacier Segmentation (Chapter 4):}] We integrated temporal velocity data and a physics-informed loss function into the training of a U-Net segmentation model. A foundational contribution of this chapter is the creation of a robust, temporally-aligned glacier velocity dataset from ITS\_LIVE observations.
+
+	      By incorporating these glacier dynamics and penalizing predictions that violate observed flow consistency (e.g., classifying moving terrain as background), the model produces more physically consistent segmentations. This strategy improved Debris-Covered Ice segmentation performance by \textbf{10.13 percentage points (28.2\% relative improvement)} compared to the state-of-the-art baseline.
+\end{description}
+
+These contributions showcase a flexible framework for integrating physics into deep learning, offering complementary strategies to maximize model performance without additional data. Furthermore, our best performing model, which combines the physics-informed data augmentation from Chapter 3 with the physics-informed loss function from Chapter 4, achieved a Debris-Covered Ice IoU of \textbf{46.07\%}, representing a \textbf{10.13 percentage point (28.2\% relative)} improvement over the state-of-the-art. The final chapter of this thesis discusses the broader implications of this work and outlines promising directions for future research.

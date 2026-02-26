@@ -1,0 +1,128 @@
+\chapter{Appendix: Ablations and Extra Analysis}
+
+\section{Statistical Feature Analysis}
+\label{sec:ks_tests}
+
+To gain insight into the discriminative potential of each input feature, we performed two-sample Kolmogorov-Smirnov (K-S) tests \cite{Kolmogorov1933, Smirnov1948} between the distributions of the three semantic classes: Background, Clean Ice, and Debris-Covered Ice. The K-S statistic measures the maximum distance between the empirical cumulative distribution functions (ECDF) of two samples.
+
+It is important to acknowledge the limitations of this statistical analysis. The calculations were performed on a sampled subset of the dataset (skipping intermediate slices to reduce computational load), and the underlying ground truth masks may contain minor labeling imperfections. Furthermore, univariate statistics cannot fully capture the complex, non-linear interactions exploited by deep learning models. Therefore, these values should be interpreted as simplified heuristic indicators guiding our feature selection strategy, rather than definitive proofs of feature optimality.
+
+Tables \ref{tab:ks_spectral} and \ref{tab:ks_dynamic} present the K-S statistics for spectral and physical features, respectively. All reported tests yielded statistically significant p-values ($p < 0.001$), though significance is easily achieved with large sample sizes. A higher statistic generally suggests a stronger signal for differentiating between the class pairs.
+
+\begin{table}[htbp]
+	\caption{Kolmogorov-Smirnov statistics for Spectral Features. (BG: Background, CI: Clean Ice, DCI: Debris Ice)}
+	\label{tab:ks_spectral}
+	\centering
+	\begin{tabular}{|l|c|c|c|}
+		\hline
+		\textbf{Feature} & \textbf{BG vs. CI} & \textbf{BG vs. DCI} & \textbf{CI vs. DCI} \\ \hline
+		Band 1           & \textbf{0.632}     & 0.196               & \textbf{0.643}      \\ \hline
+		Band 2           & 0.620              & 0.172               & 0.637               \\ \hline
+		Band 3           & 0.608              & 0.149               & 0.629               \\ \hline
+		Band 4           & 0.563              & 0.091               & 0.587               \\ \hline
+		Band 5           & 0.507              & 0.111               & 0.612               \\ \hline
+		Band 6 (VCID1)   & 0.587              & 0.151               & 0.641               \\ \hline
+		Band 6 (VCID2)   & 0.587              & 0.151               & 0.642               \\ \hline
+		Band 7           & 0.516              & 0.126               & 0.636               \\ \hline
+		NDVI             & 0.260              & \textbf{0.328}      & 0.241               \\ \hline
+		NDWI             & 0.281              & \textbf{0.289}      & 0.181               \\ \hline
+		NDSI             & \textbf{0.743}     & 0.203               & \textbf{0.811}      \\ \hline
+		Hue (H)          & 0.534              & \textbf{0.269}      & 0.577               \\ \hline
+		Saturation (S)   & \textbf{0.732}     & 0.129               & \textbf{0.805}      \\ \hline
+		Value (V)        & 0.593              & 0.106               & 0.630               \\ \hline
+	\end{tabular}
+\end{table}
+
+These results suggest that spectral features, particularly NDSI and Saturation, appear effective at distinguishing Clean Ice from both Background and Debris Ice. However, they show lower potential for separating Debris Ice from Background, with all K-S statistics for the BG vs. DCI comparison remaining relatively low (below 0.35). This indicates that spectral information alone may be insufficient for robust debris-covered glacier segmentation, pointing towards the need for additional feature types.
+
+\begin{table}[htbp]
+	\caption{Kolmogorov-Smirnov statistics for Topographic \& Dynamic Features. (BG: Background, CI: Clean Ice, DCI: Debris Ice)}
+	\label{tab:ks_dynamic}
+	\centering
+	\begin{tabular}{|l|c|c|c|}
+		\hline
+		\textbf{Feature}  & \textbf{BG vs. CI} & \textbf{BG vs. DCI} & \textbf{CI vs. DCI} \\ \hline
+		Elevation         & \textbf{0.359}     & 0.227               & \textbf{0.579}      \\ \hline
+		Slope             & \textbf{0.328}     & \textbf{0.703}      & \textbf{0.427}      \\ \hline
+		Velocity          & 0.321              & \textbf{0.393}      & 0.137               \\ \hline
+		Velocity X        & 0.147              & 0.278               & 0.143               \\ \hline
+		Velocity Y        & 0.212              & 0.277               & 0.183               \\ \hline
+		Flow Accumulation & 0.069              & 0.283               & 0.256               \\ \hline
+		TPI               & 0.124              & 0.215               & 0.113               \\ \hline
+		Roughness         & \textbf{0.328}     & \textbf{0.709}      & \textbf{0.435}      \\ \hline
+		Plan Curvature    & 0.057              & 0.112               & 0.077               \\ \hline
+	\end{tabular}
+\end{table}
+
+The trends in Table \ref{tab:ks_dynamic} suggest that topographic features, specifically Roughness and Slope, provide stronger discrimination between Background and Debris-Covered Ice compared to spectral features in this analysis. Velocity also appears to offer a useful signal for distinguishing Debris Ice from the static Background. While subject to the sampling and labeling limitations mentioned above, these patterns support the hypothesis that combining spectral data (strong for Clean Ice) with topographic/dynamic data (strong for Debris Ice) creates a more robust feature set for glacier mapping.
+
+\section{Ablation Study}
+This study was developed to isolate each element of all proposed strategies to assess their independent contributions to the final models. Due to the models all sharing architecture with the SOTA baseline \cite{Aryal2023}, the small percentage of labeled pixels, the randomness of training, and potentially mislabeling limitations, these runs shouldn't be used to fully evaluate the merit of each physics-guided strategy.
+
+\paragraph{Definitions:}
+\begin{itemize}
+	\item \textbf{B0-B7:} Multispectral Landsat-7 Satellite Channels (raw spectral bands)
+	\item \textbf{DEM:} Elevation and slope derived from the Digital Elevation Model
+	\item \textbf{Spec:} Spectral Indices including NDVI (Normalized Difference Vegetation Index), NDWI (Normalized Difference Water Index), and NDSI (Normalized Difference Snow Index)
+	\item \textbf{Phys:} Physics-derived channels from Chapter 3: Flow Accumulation, TPI (Topographic Position Index), Roughness, and Plan Curvature
+	\item \textbf{Vel:} Velocity channels (magnitude and directional components)
+	\item \textbf{Vel Loss:} Velocity loss regularization term
+	\item \textbf{IoU:} Intersection over Union - measures overlap between predicted and actual glacier areas
+	\item \textbf{Prec:} Precision - proportion of correctly identified glacier pixels out of all pixels predicted as glacier (how many of our glacier predictions are actually glacier)
+	\item \textbf{Rec:} Recall - proportion of actual glacier pixels that were correctly identified (how much of the real glacier area we found)
+\end{itemize}
+
+\subsection{Complete Feature Ablation}
+\begin{table}[htbp]
+	\caption{Complete feature ablation study showing the impact of different input components on model performance.}
+	\label{tab:complete_ablation}
+	\centering
+	\footnotesize
+	\begin{tabular}{|c|c|c|c|c|c|c|c|c|c|c|c|}
+		\hline
+		\textbf{B0-B7} & \textbf{DEM} & \textbf{Spec} & \textbf{Phys} & \textbf{Vel} & \textbf{Vel}  & \textbf{DCI}   & \textbf{DCI}   & \textbf{DCI}   & \textbf{CI}    & \textbf{CI}    & \textbf{CI}    \\
+		               &              &               &               &              & \textbf{Loss} & \textbf{IoU}   & \textbf{Prec}  & \textbf{Rec}   & \textbf{IoU}   & \textbf{Prec}  & \textbf{Rec}   \\ \hline
+		\checkmark     & \checkmark   & \checkmark    & \checkmark    & \checkmark   & \checkmark    & \textbf{46.07} & \textbf{91.53} & \textbf{56.16} & \textbf{70.58} & \textbf{80.79} & \textbf{95.97} \\ \hline
+		\checkmark     & \checkmark   & -             & \checkmark    & -            & -             & 32.41          & 70.26          & 37.56          & 70.58          & 80.79          & 84.81          \\ \hline
+		\checkmark     & -            & -             & -             & \checkmark   & \checkmark    & 16.82          & 91.53          & 17.09          & 51.13          & 52.25          & 95.97          \\ \hline
+		\checkmark     & -            & -             & -             & \checkmark   & -             & 30.85          & 57.28          & 40.07          & 67.78          & 75.20          & 87.28          \\ \hline
+		\checkmark     & -            & \checkmark    & -             & -            & -             & 21.62          & 72.19          & 23.59          & 64.54          & 69.56          & 89.95          \\ \hline
+		\checkmark     & \checkmark   & -             & -             & -            & -             & 37.03          & 62.71          & 47.48          & 67.89          & 75.26          & 87.40          \\ \hline
+		\checkmark     & -            & -             & -             & -            & -             & 31.93          & 70.69          & 36.80          & 70.22          & 80.77          & 84.32          \\ \hline
+	\end{tabular}
+\end{table}
+
+\subsection{Individual Physics Components}
+\begin{table}[htbp]
+	\caption{Individual physics component ablation study isolating the contribution of each physics-derived feature.}
+	\label{tab:physics_ablation}
+	\centering
+	\footnotesize
+	\begin{tabular}{|c|c|c|c|c|c|c|c|c|c|c|}
+		\hline
+		\textbf{B0-B7} & \textbf{Flow} & \textbf{TPI} & \textbf{Rough} & \textbf{Plan} & \textbf{DCI}   & \textbf{DCI}   & \textbf{DCI}   & \textbf{CI}    & \textbf{CI}    & \textbf{CI}    \\
+		               & \textbf{Acc}  &              &                & \textbf{Curv} & \textbf{IoU}   & \textbf{Prec}  & \textbf{Rec}   & \textbf{IoU}   & \textbf{Prec}  & \textbf{Rec}   \\ \hline
+		\checkmark     & \checkmark    & \checkmark   & \checkmark     & \checkmark    & \textbf{32.41} & 70.26          & \textbf{37.56} & \textbf{70.58} & \textbf{80.79} & 84.81          \\ \hline
+		\checkmark     & \checkmark    & -            & -              & -             & 14.56          & 24.90          & 25.96          & 67.33          & 78.68          & 82.36          \\ \hline
+		\checkmark     & -             & \checkmark   & -              & -             & 26.08          & \textbf{81.02} & 27.78          & 63.60          & 69.63          & 88.02          \\ \hline
+		\checkmark     & -             & -            & -              & \checkmark    & 12.91          & 39.63          & 16.07          & 63.48          & 68.80          & \textbf{89.16} \\ \hline
+	\end{tabular}
+\end{table}
+
+\subsection{Velocity Components Analysis}
+\begin{table}[htbp]
+	\caption{Velocity component analysis comparing the impact of velocity channels versus velocity loss regularization.}
+	\label{tab:velocity_ablation}
+	\centering
+	\footnotesize
+	\begin{tabular}{|c|c|c|c|c|c|c|c|c|}
+		\hline
+		\textbf{B0-B7} & \textbf{Vel} & \textbf{Vel}  & \textbf{DCI}   & \textbf{DCI}   & \textbf{DCI}   & \textbf{CI}    & \textbf{CI}   & \textbf{CI}    \\
+		               &              & \textbf{Loss} & \textbf{IoU}   & \textbf{Prec}  & \textbf{Rec}   & \textbf{IoU}   & \textbf{Prec} & \textbf{Rec}   \\ \hline
+		\checkmark     & \checkmark   & \checkmark    & \textbf{41.91} & 66.40          & \textbf{53.20} & 65.85          & 72.36         & \textbf{87.98} \\ \hline
+		\checkmark     & \checkmark   & -             & 32.40          & 70.25          & 37.56          & \textbf{70.78} & \textbf{82.27}       & 83.52          \\ \hline
+		\checkmark     & -            & -             & 25.45          & \textbf{76.74} & 27.57          & 70.22          & 80.77         & 84.32          \\ \hline
+	\end{tabular}
+\end{table}
+
+

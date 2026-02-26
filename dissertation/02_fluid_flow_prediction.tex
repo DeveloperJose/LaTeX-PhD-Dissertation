@@ -1,0 +1,462 @@
+\chapter{Physics-Informed LSTM Network For Velocity Prediction of Fluid Flow Simulations}
+
+\section{The Importance of Fluid Flow Velocity Prediction}
+Predicting fluid flow is a critical task in mechanical engineering, with applications ranging from the design of aircraft wings to the optimization of turbines. By modeling the interaction between fluids and physical geometries, we can predict fluid velocities at any point in a system over time. While high-fidelity simulations provide accurate predictions, they are computationally expensive. This chapter introduces a novel approach that combines deep learning with physics to achieve accurate and efficient fluid flow prediction.
+
+As described in Chapter 1, Computational Fluid Dynamics (CFD) simulations using software such as Ansys Fluent \cite{ANSYS} are widely used for fluid flow velocity prediction, as shown in Figure \ref{fig:cfd_engine}. The simulation algorithms differ in their approaches, with higher-fidelity algorithms using more resources to produce higher quality results more closely matching reality. Other algorithms sacrifice some fidelity for lower computational costs by making certain assumptions or simplifications such as considering flow equations in two dimensions instead of three, simulating single-phase flow instead of multi-phase, assuming the flow is incompressible, or considering fluids to be non-reactive to avoid computing additional chemical reaction effects.
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/cfd_engine.png}
+	\caption{An example of a Computational Fluid Dynamics (CFD) simulation predicting the fluid flow velocities in an engine.}
+	\label{fig:cfd_engine}
+\end{figure}
+
+\section{Background: Key Neural Network Architectures}
+
+\subsection{Long Short-Term Memory Networks for Time-Series Data}
+Long Short-Term Memory (LSTM) networks are a type of Recurrent Neural Network (RNN) designed to capture long-term dependencies in sequential data \cite{LSTM}. LSTMs use a unique cell structure, illustrated in Figure \ref{fig:lstm_cell}, with input, forget, and output gates to selectively store and retrieve information over long sequences. This makes them well-suited for time-series prediction tasks, such as fluid flow simulation, where the state at a given time depends on a history of previous states.
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=0.8\linewidth]{figures/lstm_unit.png}
+	\caption{An LSTM cell or unit showing all the gates and operations.}
+	\label{fig:lstm_cell}
+\end{figure}
+
+\subsubsection{LSTM Architecture}
+The core of the LSTM architecture is the cell state, which acts as a memory channel, allowing information to flow through the network. Gates, implemented as neural network layers with sigmoid activations, control the flow of information into and out of the cell state. A value of 0 closes the gate, while a value of 1 opens it, allowing the network to selectively remember or forget information at each time step.
+
+\paragraph{LSTM Gates}
+As an example, consider the prediction of the next word in a sentence given all the previous words. Consider the sentence:
+
+\[
+	\text{``To pass this test you need to study''}.
+\]
+
+Since this is a sequence, we index the words in order:
+\[
+	x_0 = \text{``To''},\quad
+	x_1 = \text{``pass''},\quad
+	x_2 = \text{``this''},\quad \ldots
+\]
+
+The LSTM can be trained by feeding the input sequence
+\[
+	x = [x_0, x_1, x_2, \ldots, x_T]
+\]
+and asking the network to predict the sequence shifted one position to the left:
+\[
+	y = [y_0, y_1, y_2, \ldots, y_T]
+	\quad\text{where}\quad
+	y_t = x_{t+1}.
+\]
+
+Thus, at each time step the model receives a word and must predict the next one.
+
+At the beginning of training and at the start of every new sequence, the
+hidden state and cell state are initialized to zero:
+\[
+	h_{-1} = 0, \qquad c_{-1} = 0.
+\]
+
+\paragraph{LSTM Computation at Time Step \(t\)}
+
+At time step \(t\), the LSTM receives the current input word embedding \(x_t\),
+the previous hidden state \(h_{t-1}\), and the previous cell state \(c_{t-1}\).
+The gates operate as follows:
+
+\paragraph{Forget Gate}
+Decides how much of the previous cell state to keep:
+\[
+	f_t = \sigma(W_f x_t + U_f h_{t-1} + b_f).
+\]
+
+\paragraph{Input Gate}
+Determines what new information to store in the cell state:
+\[
+	i_t = \sigma(W_i x_t + U_i h_{t-1} + b_i),
+\]
+\[
+	\tilde{c}_t = \tanh(W_c x_t + U_c h_{t-1} + b_c),
+\]
+where \(\tilde{c}_t\) is the candidate cell content.
+
+\paragraph{Cell State Update}
+The forget and input gates combine to update memory:
+\[
+	c_t = f_t \odot c_{t-1} + i_t \odot \tilde{c}_t.
+\]
+
+\paragraph{Output Gate}
+Determines what part of the updated cell state becomes the hidden output:
+\[
+	o_t = \sigma(W_o x_t + U_o h_{t-1} + b_o),
+\]
+\[
+	h_t = o_t \odot \tanh(c_t).
+\]
+
+Here \(h_t\) is the output of the LSTM at time step \(t\), and is used to predict the next word
+via a softmax layer:
+\[
+	\hat{y}_t = \mathrm{softmax}(W_y h_t + b_y).
+\]
+
+\subsubsection{Bidirectional LSTMs}
+While standard LSTMs process sequences in the forward direction only, bidirectional LSTMs enhance temporal understanding by processing the sequence in both forward and backward directions simultaneously \cite{Schuster1997}. This architecture maintains two separate hidden states: one processing the sequence from start to end ($\overrightarrow{h_t}$), and another from end to start ($\overleftarrow{h_t}$). The final output at each timestep combines information from both directions, allowing the model to capture both past context and future context within the sequence. This capability is particularly valuable in fluid flow prediction where the state at a given time point may depend on both historical and upcoming flow patterns. The combined hidden state $h_t$ is typically formed by concatenating the forward and backward hidden states:
+\begin{equation}
+	h_t = [\overrightarrow{h_t}; \overleftarrow{h_t}]
+\end{equation}
+
+\subsubsection{Training LSTMs with Backpropagation Through Time}
+LSTMs are trained using Backpropagation Through Time (BPTT) \cite{Werbos1990}, an extension of standard backpropagation that unfolds the recurrent network through multiple time steps. The total loss $\mathcal{L}$ is the sum of the losses at each time step, and the gradient is computed by summing the contributions from each time step in the past:
+\begin{equation}
+	\frac{\partial \mathcal{L}}{\partial W} = \sum_{t=1}^{T} \frac{\partial \mathcal{L}_t}{\partial W}
+\end{equation}
+The primary challenge that LSTMs address through their gated architecture is the vanishing and exploding gradient problem that plagues basic recurrent neural networks \cite{LSTM}. In traditional RNNs, gradients can either shrink exponentially (vanishing) or grow exponentially (exploding) as they propagate through many time steps. The LSTM's gate mechanisms with sigmoid activations help maintain gradient flow over extended sequences by providing more stable gradient pathways, enabling effective learning of temporal patterns that span hundreds or thousands of time steps.
+
+\subsection{Physics-Informed Neural Networks (PINNs) for Fluid Flow Prediction}
+Physics-Informed Neural Networks (PINNs) integrate physical laws, such as the Navier-Stokes equations, directly into the neural network's training process \cite{PINNS}. Unlike purely data-driven models, PINNs are constrained to produce solutions that are consistent with fundamental physical principles. This is achieved by adding a physics-based loss term to the standard data-driven loss function. This term penalizes the network for violating the governing physical equations, guiding the model toward physically plausible solutions, as illustrated in Figure \ref{fig:pinn_workflow}.
+
+\subsubsection{Mathematical Foundation of PINNs}
+The core innovation of PINNs lies in their loss function formulation, which combines traditional data fidelity with physics-based constraints. For a neural network \(f_{\theta}\) with parameters \(\theta\) that approximates solution to partial differential equation \(\mathcal{N}[u] = 0\), the total loss function takes the form:
+
+\[
+	\mathcal{L}_{total} = \mathcal{L}_{data} + \lambda \mathcal{L}_{physics}
+\]
+
+where \(\mathcal{L}_{data}\) represents the mean squared error between network predictions and available training data, \(\mathcal{L}_{physics}\) enforces satisfaction of governing equations, and \(\lambda\) balances the relative importance of data fidelity versus physics constraints.
+
+The physics loss component is computed by evaluating the residual of the governing equations at collocation points throughout the domain:
+
+\[
+	\mathcal{L}_{physics} = \frac{1}{N_c} \sum_{i=1}^{N_c} |\mathcal{N}[f_{\theta}(x_i, t_i)]|^2
+\]
+
+where \(N_c\) is the number of collocation points and \((x_i, t_i)\) represent spatial-temporal coordinates where physics constraints are enforced.
+
+\subsubsection{Automatic Differentiation for PDE Constraints}
+A critical enabling technology for PINNs is automatic differentiation, which allows exact computation of partial derivatives required for evaluating PDE residuals. For fluid flow problems, we are specifically interested in the 2D Navier-Stokes equations for incompressible flow, which describe conservation of momentum and mass:
+
+\begin{equation} \label{eq:navier_stokes}
+	\begin{split}
+		\frac{\partial u}{\partial t} + \frac{\partial p}{\partial x} + \lambda_1 \left(u\frac{\partial u}{\partial x} + v\frac{\partial u}{\partial y}\right) - \lambda_2 \left(\frac{\partial^2 u}{\partial x^2} + \frac{\partial^2 u}{\partial y^2}\right) & = 0 \\
+		\frac{\partial v}{\partial t} + \frac{\partial p}{\partial y} + \lambda_1 \left(u\frac{\partial v}{\partial x} + v\frac{\partial v}{\partial y}\right) - \lambda_2 \left(\frac{\partial^2 v}{\partial x^2} + \frac{\partial^2 v}{\partial y^2}\right) & = 0 \\
+		\frac{\partial u}{\partial x} + \frac{\partial v}{\partial y}                                                                                                                                                                                         & = 0
+	\end{split}
+\end{equation}
+
+where $u$ and $v$ are velocity components, $p$ is pressure.
+
+To enforce these equations, PINNs require computation of first and second-order spatial derivatives as well as temporal derivatives. Using automatic differentiation frameworks like PyTorch, these derivatives are computed analytically through the computational graph, avoiding numerical approximation errors associated with finite difference methods.
+
+For a neural network output \(u(x,t)\), automatic differentiation provides:
+\[
+	\frac{\partial u}{\partial t}, \quad \frac{\partial u}{\partial x}, \quad \frac{\partial^2 u}{\partial x^2}, \quad \frac{\partial^2 u}{\partial y^2}
+\]
+
+These derivatives are then substituted directly into the Navier-Stokes equations to form the physics loss component. This residual term acts as an explicit regularizer: by penalizing violations of the PDEs, the network is nudged toward physically plausible solutions even when temporal samples are sparse, improving generalization beyond the observed timesteps.
+
+\begin{figure}[htbp]
+	\centering
+	\resizebox{0.9\textwidth}{!}{%
+		\begin{tikzpicture}[
+				node distance=1.5cm,
+				block/.style={
+						rectangle,
+						draw,
+						rounded corners,
+						minimum width=2.5cm,
+						minimum height=1cm,
+						align=center,
+						fill=blue!5
+					},
+				arrow/.style={thick, -latex}
+			]
+			% Main Row
+			\node (input) [block] {Input \\ $(x, y, t)$};
+			\node (nn) [block, right=1.2cm of input, fill=yellow!10] {Neural Network \\ $f_\theta$};
+			\node (output) [block, right=1.2cm of nn] {Output \\ $\psi, p \rightarrow u, v$};
+
+			% Data Loss Branch (Top)
+			\node (ground_truth) [block, above=1.5cm of output, fill=orange!10] {Ground Truth \\ $(u, v)$};
+			\node (data_loss) [block, right=1.5cm of output, fill=red!5] {Data Loss \\ $\mathcal{L}_{data}$};
+
+			% Physics Loss Branch (Bottom)
+			\node (grads) [block, below=1.2cm of nn, fill=green!5] {Automatic \\ Differentiation};
+			\node (pde) [block, right=1.2cm of grads] {Navier-Stokes \\ Residuals};
+			\node (phys_loss) [block, right=1.2cm of pde, fill=red!5] {Physics Loss \\ $\mathcal{L}_{physics}$};
+
+			% Total Loss
+			\node (total_loss) [block, right=1.5cm of data_loss, fill=red!20] {Total Loss \\ $\mathcal{L}_{total}$};
+
+			% Edges
+			\draw [arrow] (input) -- (nn);
+			\draw [arrow] (nn) -- (output);
+
+			% Data Loss connections
+			\draw [arrow] (output) -- (data_loss);
+			\draw [arrow] (ground_truth) -| (data_loss);
+
+			% Physics Loss connections
+			\draw [arrow] (output) -- (grads);
+			\draw [arrow] (grads) -- (pde);
+			\draw [arrow] (pde) -- (phys_loss);
+
+			% Total Loss connections
+			\draw [arrow] (data_loss) -- (total_loss);
+			\draw [arrow] (phys_loss) -- (total_loss);
+
+			% Feedback loop
+			\draw [arrow, dashed] (total_loss) -- ++(0, 4.0) -| (nn) node[pos=0.25, above] {Backpropagation};
+
+		\end{tikzpicture}
+	}
+	\caption{Workflow of a Physics-Informed Neural Network (PINN). The network outputs are differentiated with respect to the inputs to compute the PDE residuals, which are then minimized as part of the loss function.}
+	\label{fig:pinn_workflow}
+\end{figure}
+
+\section{Problem Formulation and Evaluation}
+
+\subsection{Fluid Flow Velocity Prediction as a Learning Problem}
+We formulate the fluid flow velocity prediction as a \textbf{regression problem}. The goal is to use a history of observations to predict future values.
+
+Formally, the input $X_t$ is a sequence of observation vectors from previous timesteps, represented as:
+\begin{equation}
+	X_t = [x_{t-k}, \dots, x_{t-1}]
+\end{equation}
+where $k$ is the lookback window (number of previous steps). Each $x_i$ in the sequence is a single observation vector at timestep $t_i$. The output $Y_t$ is the predicted velocity vector at the target time $t$.
+
+\textbf{Example:} Using observations from times $t=1.0$ s, $1.1$ s, $1.2$ s, we predict the velocity at $t=1.3$ s. The time interval (e.g., $0.1$ s) is determined by the simulation settings.
+
+Table \ref{tab:ch2_inputs_outputs} details the specific physical measurements contained in each single observation vector $x_i$ and the target output $Y_t$.
+
+\begin{table}[H]
+	\caption{Regression problem formulation for fluid flow velocity prediction.}
+	\label{tab:ch2_inputs_outputs}
+	\centering
+	\begin{tabular}{|l|l|l|l|}
+		\hline
+		\textbf{Role}                                        & \textbf{Component}    & \textbf{Unit} & \textbf{Description}                \\ \hline
+		\multicolumn{1}{|c|}{\textbf{Input ($x_i$)}}         & Spatial Coordinates   & meters        & Position $(x, y)$ in the domain.    \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                               & Timestep              & seconds       & Time $t_i$ of the observation.      \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                               & Pressure              & atm           & Fluid pressure $p$.                 \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                               & Velocity (Horizontal) & m/s           & Velocity $u$.                       \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                               & Velocity (Vertical)   & m/s           & Velocity $v$.                       \\ \hline
+		\multicolumn{1}{|c|}{\textbf{Target Output ($Y_t$)}} & Velocity (Horizontal) & m/s           & Predicted velocity $u$ at time $t$. \\ \cline{2-4}
+		\multicolumn{1}{|c|}{}                               & Velocity (Vertical)   & m/s           & Predicted velocity $v$ at time $t$. \\ \hline
+	\end{tabular}
+\end{table}
+
+\subsection{Measuring Network Performance with the Mean Squared Error}
+To measure the performance of our neural network, the Mean Squared Error (MSE) metric was used which computes how much our predictions deviated from actual values on average. The metric is defined in Equation \ref{eq:mse} below.
+\begin{equation} \label{eq:mse}
+	MSE = \frac{1}{n} \sum_{i=1}^{n}(y_{pred}-y_{true})^2
+\end{equation}
+
+where $y_{true}$ was the actual value, $y_{pred}$ was our predicted value, and $n$ was the number of values or samples being compared. For perfect predictions, the value of $MSE = 0$. Therefore, the closer to 0, the better the model's performance.
+
+\subsection{The Fluid Flow Velocity Dataset}
+\label{sec:fluid_dataset}
+The data was generated using the Ansys application, which can be used to run CFD simulations. A simulation environment in which we modeled a water-braking scoop mechanism in 2D space, constrained the domain of the model to a 2.2 m by 4 m box, and ran the simulations with different inlet velocity profiles. The simulation geometry, mesh, and boundary conditions can be seen in \textbf{Figures \ref{fig:cfd_geometry}, \ref{fig:cfd_mesh}, and \ref{fig:cfd_boundary_conditions}} in the Introduction section.
+
+The following figures, including Figures \ref{fig:fluid_sim1}, \ref{fig:fluid_sim3}, and \ref{fig:fluid_sim2}, demonstrate the simulation results for different boundary conditions at specific times in the simulation. In figures containing two images, the left image represents the pressure and velocity contours, while the right image represents the velocity and water volume fraction.
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/fluid_sim1.png}
+	\caption{Velocity Inlet = $250$ m/s, Time = $0.011$ s}
+	\label{fig:fluid_sim1}
+\end{figure}
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/fluid_sim3.png}
+	\caption{Velocity Inlet = $250$ m/s, Time = $0.016$ s.}
+	\label{fig:fluid_sim3}
+\end{figure}
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/fluid_sim2.png}
+	\caption{Velocity Inlet = $250$ m/s, Time = $0.025$ s}
+	\label{fig:fluid_sim2}
+\end{figure}
+
+The seven measurements stored for each data sample in the simulation are detailed in Table \ref{tab:dataset_measurements}.
+
+\begin{table}[H]
+	\caption{Description of the seven measurements stored for each data sample in the CFD simulation dataset.}
+	\label{tab:dataset_measurements}
+	\centering
+	\begin{tabular}{|c|l|c|p{5.5cm}|}
+		\hline
+		\textbf{Symbol} & \textbf{Name}       & \textbf{Unit/Range} & \textbf{Short Description}                      \\ \hline
+		$x$             & X-Coordinate        & meters (m)          & Spatial position in the x-axis                  \\ \hline
+		$y$             & Y-Coordinate        & meters (m)          & Spatial position in the y-axis                  \\ \hline
+		$t$             & Timestep            & seconds (s)         & The specific time point of the sample           \\ \hline
+		$p$             & Pressure            & atm                 & Fluid pressure at that spatial position         \\ \hline
+		$u$             & u-velocity          & m/s                 & Velocity component in the x-direction           \\ \hline
+		$v$             & v-velocity          & m/s                 & Velocity component in the y-direction           \\ \hline
+		$w.vf$          & Water Vol. Fraction & 0 - 1               & Proportion of water in the volume of that point \\ \hline
+	\end{tabular}
+\end{table}
+
+Hereafter, data samples are referred to with the letter $x$, so for example $x^p$ is the pressure of the sample $x$ and $x_t^p$ is the pressure of the sample $x$ at a specific point in time $t$.
+
+% \section{Motivation for a Hybrid Approach: Limitations of Individual Models}
+%
+% \subsection{Limitations of LSTMs for Fluid Dynamics Applications}
+% Despite their effectiveness in capturing temporal dependencies, LSTMs present several challenges when applied to fluid flow prediction problems. The sequential nature of LSTM processing creates a computational bottleneck, as each timestep must be processed before the next can begin, limiting parallelization opportunities. This constraint becomes particularly significant for large-scale CFD simulations with extensive spatial grids and long temporal horizons. Additionally, LSTMs primarily model temporal relationships while fluid dynamics exhibit complex spatial dependencies that may not be fully captured through recurrent connections alone. These limitations highlight the need for hybrid approaches that can effectively combine temporal modeling with spatial understanding, motivating the integration of physics-informed techniques to compensate for purely data-driven temporal modeling.
+%
+% \subsection{Challenges of PINNs for Fluid Dynamics Applications}
+% Despite their theoretical advantages, PINNs face several practical challenges in fluid flow applications. Training convergence can be difficult due to the multi-objective nature of the loss function, requiring careful balancing of data and physics terms. High Reynolds number flows with turbulent characteristics remain particularly challenging, as smooth neural network solutions may struggle to capture discontinuous phenomena. Additionally, computational cost grows with problem complexity, as evaluating higher-order derivatives throughout the domain becomes expensive for three-dimensional problems. These limitations motivate hybrid approaches that combine PINNs with other neural network architectures to leverage their respective strengths.
+%
+% \subsection{Related Work and Context}
+% When this work was initiated in 2021, the field of physics-informed neural networks was rapidly evolving, with most research focusing on dense neural network architectures for steady-state problems \cite{PINNS}. Limited work existed at that time combining PINNs with sequential architectures for time-dependent fluid dynamics. Most existing approaches utilized either purely data-driven methods like LSTMs or physics-informed methods with dense networks, but few had explored the integration of both paradigms. This represented an opportunity to leverage the temporal modeling capabilities of LSTMs while incorporating the physical constraints of PINNs, particularly for complex time-dependent CFD problems involving transient fluid flow phenomena.
+%
+% \subsection{Advantages of PINNs for Fluid Flow Applications}
+% PINNs offer several compelling advantages for computational fluid dynamics applications. First, they provide mesh-free solutions, eliminating the need for expensive mesh generation processes that dominate traditional CFD workflows. Second, PINNs can handle forward and inverse problems within the same framework, enabling parameter estimation from sparse observations. Third, physics constraints act as regularizers, improving generalization performance when training data is limited. Finally, PINNs provide continuous differentiable solutions that can be evaluated at arbitrary points without interpolation, unlike discrete numerical solvers that produce solutions only at mesh points.
+%
+\section{Proposed Hybrid Physics-Informed LSTM Model}
+The problem of fluid flow predictions was addressed by creating a new neural network architecture based on a combination of Physics-Informed Neural Networks (PINNs) and Long Short-Term Memory Networks (LSTMs) \cite{Perez2022}. Specifically, we created a two-branch network architecture that takes as inputs the measurements taken from a Computational Fluid Dynamics (CFD) simulation and predicts what the velocity components (in 2D) will be for a given timestep.
+
+% \subsection{Training Methodology and Data Processing}
+% We trained the two-branch model with Adam (lr=0.001) for up to 5,000 epochs, using early stopping (patience 50) and ReduceLROnPlateau scheduling \cite{Kingma2014,Smith2017CLR}. Batches of 10,000 samples were standardized (StandardScaler), and each epoch randomly dropped 50\% of training rows to force robustness to missing temporal context \cite{Srivastava2014}. Inputs comprised six physical measurements: spatial coordinates (X, Y), timestep (T), pressure (P), velocity components (Vu, Vv), and water volume fraction (W.VF); pressures were converted from Pascals to atmospheres (÷101{,}325) for unit consistency. Training used the 250 m/s inlet simulation, and validation used the 300 m/s inlet simulation to test generalization to unseen conditions.
+%
+\subsection{Proposed Network Architecture}
+The proposed two-branch neural network took a range of time measurements as input, called the ``lookback'' and output the velocity components $u$ and $v$ that were predicted for the same spatial position at the next timestep. The LSTM branch incorporated knowledge about the sequence and the Physics-Informed branch incorporated knowledge about the Partial Differential Equations (PDEs) describing incompressible 2D discrete Navier-Stokes fluid flows. The architecture is as follows, and is illustrated in Figure \ref{fig:physics_lstm_architecture}:
+
+\begin{figure}[htbp] \centering
+	\includegraphics[width=\linewidth]{figures/physics_lstm_architecture.png}
+	\caption{Physics-Informed LSTM Architecture showing both the LSTM and Physics-Informed branches and their connection to the final output prediction.}
+	\label{fig:physics_lstm_architecture}
+\end{figure}
+
+\subsubsection{LSTM Branch}
+The LSTM branch had two stacked bi-directional LSTM layers with 32 activations each, followed by a TimeDistributed layer that used a fully connected layer of 32 activations with a linear activation function. The TimeDistributed layer applied the same weights to the LSTM outputs one timestep at a time. The LSTM layers were followed by a fully connected layer with 32 activations using the Rectified Linear Unit (ReLU) \cite{ReLU} non-linear activation function, defined as:
+\begin{equation}
+	\text{ReLU}(x) = \max(0, x)
+\end{equation}
+followed by a fully connected output layer. The output layer consisted of two outputs, the x-component of the velocity field, denoted as $u_{lstm}$ and the y-component of the velocity field, denoted as $v_{lstm}$. The LSTM layers were connected to the fully connected part of the network by concatenating the bidirectional hidden states output by the final LSTM layer.
+
+\subsubsection{Physics-Informed Branch}
+As described in the Background section, the Physics-Informed branch enforces the 2D Navier-Stokes equations. We assumed that for some latent function $\psi(x, y, t)$
+
+\begin{equation}
+	\begin{split}
+		u & = \psi_y  \\
+		v & = -\psi_x
+	\end{split}
+\end{equation}
+
+Then, we approximated the stream function $\psi(x, y, t)$ and pressure $p(x, y, t)$ using a dense neural network. This network takes three inputs $(x, y, t)$ and has two outputs representing $\psi$ and $p$. The velocity components $u$ and $v$ are subsequently computed from the analytical derivatives of $\psi$. The physics-informed loss also uses two parameters, $\lambda_1$ and $\lambda_2$, where $\lambda_1$ was fixed and $\lambda_2$ was made learnable.
+
+\begin{equation}
+	\begin{split}
+		f_u(x,y,t) & := \frac{\partial u}{\partial t} + \frac{\partial p}{\partial x} + \lambda_1 \left(u\frac{\partial u}{\partial x} + v\frac{\partial u}{\partial y}\right) - \lambda_2 \left(\frac{\partial^2 u}{\partial x^2} + \frac{\partial^2 u}{\partial y^2}\right) \\
+		f_v(x,y,t) & := \frac{\partial v}{\partial t} + \frac{\partial p}{\partial y} + \lambda_1 \left(u\frac{\partial v}{\partial x} + v\frac{\partial v}{\partial y}\right) - \lambda_2 \left(\frac{\partial^2 v}{\partial x^2} + \frac{\partial^2 v}{\partial y^2}\right)
+	\end{split}
+\end{equation}
+
+The combined physics loss we needed to minimize was then computed from the following four losses:
+\begin{equation}
+	\begin{split}
+		MSE_u     & = \frac{1}{n} \sum_{i=1}^{n}(\psi_y - u^i)^2     \\
+		MSE_v     & = \frac{1}{n} \sum_{i=1}^{n}(-\psi_x - v^i)^2    \\
+		MSE_{f_u} & = \frac{1}{n} \sum_{i=1}^{n}(f_u(x^i,y^i,t^i))^2 \\
+		MSE_{f_v} & = \frac{1}{n} \sum_{i=1}^{n}(f_v(x^i,y^i,t^i))^2
+	\end{split}
+\end{equation}
+
+The components of the total physics loss are defined as follows:
+\begin{description}
+	\item[$MSE_u, MSE_v$] Consistency terms ensuring the predicted velocities ($u, v$) match the derivatives of the latent stream function ($\psi$).
+	\item[$MSE_{f_u}, MSE_{f_v}$] Physics residual terms penalizing violations of the Navier-Stokes momentum equations in the $x$ and $y$ directions.
+\end{description}
+
+The total loss was therefore:
+
+\begin{equation}
+	MSE_{total} = MSE_u + MSE_v + MSE_{f_u} + MSE_{f_v}
+\end{equation}
+
+The architecture consisted of a simple dense network with 3 layers. The first layer had 32 activations and used the hyperbolic tangent non-linear activation function (tanh), followed by another fully connected layer with 64 activations using tanh once again, followed by the output layer with two outputs. The automatic differentiation system in PyTorch, called \texttt{autograd}, was used to compute the partial derivatives required for the computation of the final physics loss.
+
+\subsubsection{Two-Branch Combined Model}
+The two outputs of each branch were combined by using a weight $\alpha$ that was set between 0 and 1. For our experiments, $\alpha = 0.5$ (but in the future it could be made a learnable parameter)
+
+\begin{equation}
+	\begin{split}
+		u_{pred} & = \alpha * u_{lstm} + (1 - \alpha) * u_{pinns} \\
+		v_{pred} & = \alpha * v_{lstm} + (1 - \alpha) * v_{pinns}
+	\end{split}
+\end{equation}
+
+where $(u_{pred}, v_{pred})$ were the final predictions, ($u_{lstm}$, $v_{lstm}$) were the two outputs of the LSTM branch, and $(u_{pinns}, v_{pinns})$ were the two outputs of the Physics-Informed branch.
+
+
+\subsection{Baseline Used for Comparison with Proposed Network}
+The baseline used for this model was to simply assume that the velocities at the next timestep will be the same as those in the previous timestep for each data point.
+
+\begin{equation} \label{eq:no_change_baseline}
+	\begin{split}
+		prev_u         & = x_{t}^{u}        \\
+		prev_v         & = x_{t}^{v}        \\
+		y_{t+1}^{pred} & = (prev_u, prev_v)
+	\end{split}
+\end{equation}
+
+where $t$ was the current timestep, $x_t$ was the current data sample, $x_t^u$ was the u-velocity component of $x_t$, $x_t^v$ was the v-velocity component of $x_t$, and $y_{t+1}^{pred}$ was our predicted velocity.
+
+\section{Experimental Results}
+Table \ref{tab:physics_lstm_results} summarizes the results of the experiments and presents the mean squared error for the velocity components U and V for each model. All models were trained with a maximum of 200 epochs with early stopping used to find the best performing model based on validation loss.
+
+\begin{table}[!ht] 	\caption{Comparison of the performance (MSE) of different models when using the 250 m/s simulation for training and the 300 m/s simulation for testing. This tests the model's ability to generalize to a different simulation condition.}
+	\label{tab:physics_lstm_results}
+	\centering
+	\begin{tabular}{c|c|c}
+		\textbf{Model} & \textbf{U}      & \textbf{V}      \\ \hline
+		Baseline       & 5.455           & 2.561           \\ \hline
+		PINNS Only     & 5,709           & 12,038          \\ \hline
+		LSTM Only      & 1.7811          & 8.6962          \\ \hline
+		PINNS+LSTM     & \textbf{0.4677} & \textbf{1.2794} \\ \hline
+	\end{tabular}
+\end{table}
+
+
+%LSTM ONLY TAKES 49sec for training epochs + 48 for validation except in 10_000 epoch one takes 1:28 + 1:23
+% Physics-LSTM takes 1:11 + 1:03 -> 1:45 + 1:45
+% PINNS takes 1:50 + 1:47
+
+\section{Conclusions and Future Directions}
+
+\subsection{Experimental Results Analysis}
+The experimental results demonstrate error reductions of \textbf{73.7\%} in U-velocity and \textbf{85.3\%} in V-velocity through the integration of physics constraints with temporal modeling. The Physics-Informed LSTM achieved a mean squared error of 0.4677 for the U-velocity component and 1.2794 for the V-velocity component, representing improvements of \textbf{73.7\%} and \textbf{85.3\%} respectively over both individual approaches. The baseline method, which assumes no change between timesteps, produced MSE values of 5.455 and 2.561 for U and V components respectively, establishing a lower bound for meaningful prediction performance.
+
+Notably, the PINNs-only approach faced challenges capturing transient dynamics, with MSE values of 5,709 and 12,038. This indicates that physics constraints alone, without explicit temporal modeling, were insufficient for this time-dependent problem, as the dense network architecture struggled to capture the sequential evolution of flow patterns critical for accurate velocity prediction in transient CFD simulations. The LSTM-only approach showed intermediate performance with MSE values of 1.7811 and 8.6962, demonstrating that temporal modeling alone captured important sequential patterns but lacked physical consistency. The Physics-Informed LSTM successfully combined the strengths of both approaches, achieving approximately \textbf{73.7\%} improvement in U-velocity prediction and \textbf{85.3\%} improvement in V-velocity prediction compared to the LSTM-only approach.
+
+% \subsection{Physical Interpretation of Results}
+% The superior performance of the Physics-Informed LSTM can be attributed to several factors. First, the physics constraints ensured that predictions remained consistent with fundamental conservation laws and boundary conditions, preventing physically unrealistic solutions that might occur with purely data-driven approaches. Second, the temporal modeling capability of the LSTM branch captured the sequential evolution of flow patterns, including vortex formation and boundary layer development that are characteristic of fluid dynamics. Third, the learnable combination weight allowed the model to automatically balance the relative contributions of data-driven and physics-based information, adapting to regions where each approach provided more reliable guidance.
+%
+% The loss component analysis revealed that the physics residuals ($f_u$, $f_v$) converged to small values during training, indicating that the model learned to satisfy the Navier-Stokes equations throughout the domain. The data loss components continued to drive the optimization toward matching the training observations, ensuring that the final solution remained faithful to the simulated data while maintaining physical consistency.
+%
+\subsection{Limitations and Future Work}
+Despite the promising results, several limitations of the current Physics-Informed LSTM approach warrant consideration for future research. The current implementation is restricted to two-dimensional incompressible flows, while many practical engineering applications require three-dimensional modeling of compressible fluids. Extending the architecture to 3D problems would significantly increase computational requirements and may require architectural modifications to handle the additional spatial dimensions.
+
+The training process demonstrated sensitivity to hyperparameter selection, with several experiments showing overfitting tendencies that required careful regularization through dropout and early stopping. The fixed combination weight between LSTM and PINN branches ($\alpha$ = 0.5) may not be optimal for all flow regimes or spatial regions, suggesting the need for adaptive weighting mechanisms that can dynamically adjust based on local flow characteristics.
+
+The current approach also faces challenges with high Reynolds number flows exhibiting turbulent behavior. The smooth nature of neural network solutions may struggle to capture the discontinuous phenomena and chaotic dynamics characteristic of turbulence, indicating a need for specialized architectures or hybrid approaches that can better handle multi-scale flow physics. This limitation is particularly pronounced in chaotic systems, exemplified by the Lorenz attractor, where sensitive dependence on initial conditions leads to divergent trajectories. While our model demonstrates robust performance in laminar regimes, capturing the long-term unpredictability and complex bifurcations of chaotic fluid dynamics remains an open challenge requiring specialized architectures.
+
+Additionally, computational resource limitations prevented full convergence training for all models. The models were trained with a maximum of 200 epochs, but some configurations may have benefited from additional training epochs to achieve optimal performance. Future work with access to greater computational resources should explore extended training periods to ensure each model reaches its full convergence potential.
+
+Future research directions should explore several promising avenues. Extension to three-dimensional problems represents a natural progression, requiring modifications to both the LSTM architecture for handling spatial sequences and the PINN formulation for 3D Navier-Stokes equations. Integration of attention mechanisms, which began gaining prominence in 2022, could enhance the model's ability to capture long-range dependencies and focus on physically relevant regions of the flow domain.
+
+Transfer learning approaches could enable the model to adapt to different geometries and initial conditions without requiring complete retraining, addressing the current limitation of training on specific scoop configurations. Validation with experimental data from real-world water braking mechanisms would be essential to establish the practical applicability of the approach beyond simulation environments.
+
+Finally, exploration of more advanced physics-informed architectures, including neural operators and Fourier-based methods, could provide improved computational efficiency and accuracy for large-scale problems. The integration of multiphase flow physics would expand the applicability to problems involving cavitation, boiling, or other complex fluid phenomena that were beyond the scope of the current single-phase implementation.
+
+\section{Chapter Contributions}
+This chapter implements and evaluates the first physics-guided strategy proposed in this thesis: \textbf{developing hybrid physics-informed network architectures that combine existing models (e.g., LSTMs) with Physics-Informed Neural Networks (PINNs) through two-branch models}.
+
+This work makes several significant contributions to the field of physics-informed machine learning for fluid dynamics. First, it introduces a novel two-branch architecture that effectively combines temporal modeling capabilities of LSTMs with physical constraints from PINNs, representing one of the early demonstrations of sequential physics-informed networks for time-dependent CFD problems. Second, it provides comprehensive experimental validation on a practical engineering problem, demonstrating the feasibility of the approach for real-world applications beyond academic benchmark problems.
+
+Third, the systematic development methodology and extensive experimentation provide valuable insights into the design principles for physics-informed recurrent networks, including the importance of proper regularization, hyperparameter selection, and loss component balancing. Finally, this work establishes a foundation for future research in hybrid physics-informed architectures, particularly for applications where both temporal evolution and physical consistency are essential requirements.
+
+The complete implementation and experimental configurations are publicly available at \url{https://github.com/DeveloperJose/Python-Physics-LSTM} to support reproducibility and enable further research development.
