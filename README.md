@@ -1,13 +1,23 @@
-# Physics-Guided Strategies for Enhancing Neural Networks Trained With Limited Data
+# Physics-Guided Strategies for Enhancing Neural Networks With Limited Data
 
 > A Ph.D. Dissertation at The University of Texas at El Paso
 
-[![Ph.D.](https://img.shields.io/badge/Ph.D.-UTEP-blue)](https://www.utep.edu/cs/)
+**Author:** Jose Guadalupe Perez Zamora  
+**Degree:** Ph.D. in Computer Science  
+**Institution:** The University of Texas at El Paso  
+**Completion:** December 2025
+
+**Committee:**
+- Olac Fuentes, Chair, Ph.D.
+- Vinod Kumar, Ph.D.
+- Aritran Piplai, Ph.D.
+
+---
+
 [![LaTeX](https://img.shields.io/badge/LaTeX-008080?style=flat&logo=latex)](https://www.latex-project.org/)
+[![Ph.D.](https://img.shields.io/badge/Ph.D.-UTEP-blue)](https://www.utep.edu/cs/)
 [![PyTorch-Physics-LSTM](https://img.shields.io/badge/PyTorch-Physics--LSTM-EE4B2B?style=flat&logo=github)](https://github.com/DeveloperJose/Python-Physics-LSTM)
 [![PyTorch-Glacier-Segmentation](https://img.shields.io/badge/PyTorch-Glacier--Segmentation-EE4B2B?style=flat&logo=github)](https://github.com/DeveloperJose/Python-Glacier-Mapping-by-Segmentation)
-[![PyTorch-Lightning](https://img.shields.io/badge/PyTorch--Lightning-792EE5?style=flat&logo=python)](https://www.pytorchlightning.ai/)
-[![MLflow](https://img.shields.io/badge/MLflow-0194E2?style=flat&logo=mlflow)](https://mlflow.org/)
 
 This repository contains both my **dissertation proposal** and **final Ph.D. dissertation** exploring how to integrate physical laws into deep neural networks to improve performance when training data is limited.
 
@@ -23,31 +33,29 @@ This research demonstrates that integrating domain knowledge of physics into neu
 
 ## Key Results
 
-| Application | Metric | Improvement |
-|------------|--------|-------------|
-| Fluid Flow (U-Velocity) | RMSE | **+73.8%** |
-| Fluid Flow (V-Velocity) | RMSE | **+85.3%** |
+| Application | Metric | Improvement over SOTA |
+|------------|--------|----------------------|
 | Clean-Ice Segmentation | IoU | 71.22 (+4.5%) |
-| Debris-Covered Ice Segmentation | IoU | **46.07%** (+28.2% relative) |
+| Debris-Covered Ice Segmentation | IoU | **46.07%** (+28.2%) |
 
 ## Repository Structure
 
 ```
 .
-├── dissertation/                    # Final Ph.D. Dissertation
-│   ├── 00_main.tex                 # Main document
-│   ├── 00_abstract.tex             # Abstract
-│   ├── 01_intro.tex                # Introduction & Background
-│   ├── 02_fluid_flow_prediction.tex # Chapter 2: Physics-Informed LSTM
+├── dissertation/                           # Final Ph.D. Dissertation
+│   ├── 00_main.tex                        # Main document
+│   ├── 00_abstract.tex                    # Abstract
+│   ├── 01_intro.tex                       # Introduction & Background
+│   ├── 02_fluid_flow_prediction.tex       # Chapter 2: Physics-Informed LSTM
 │   ├── 03_physics_informed_data_augmentation.tex  # Chapter 3
-│   ├── 04_physics_informed_glacier_segmentation.tex # Chapter 4
-│   ├── 05_conclusion.tex           # Conclusions & Future Work
-│   ├── figures/                    # All figures
-│   ├── library.bib                 # Bibliography
-│   ├── compile.sh                  # Build script
-│   └── utepcsthesis.sty            # UTEP thesis template
+│   ├── 04_physics_informed_glacier_segmentation.tex  # Chapter 4
+│   ├── 05_conclusion.tex                  # Conclusions & Future Work
+│   ├── figures/                           # All figures
+│   ├── library.bib                        # Bibliography
+│   ├── compile.sh                         # Build script
+│   └── utepcsthesis.sty                   # UTEP thesis template
 │
-└── proposal/                       # Dissertation Proposal
+└── proposal/                              # Dissertation Proposal
     ├── chapter1_intro.tex
     ├── chapter3_fluid_flow_prediction.tex
     ├── chapter4_physics_informed_data_augmentation.tex
@@ -62,17 +70,51 @@ This research demonstrates that integrating domain knowledge of physics into neu
 
 *Two-branch hybrid architecture combining LSTM for sequential data with PINN branch enforcing Navier-Stokes equations*
 
-### Glacier Segmentation Results (Chapter 3-4)
+### Figure 3.10: Topographic Flow Accumulation
 
-![Glacier Segmentation](dissertation/figures/ci_good.png)
+![Flow Accumulation](dissertation/figures/image125_triptych_physics_flow_accumulation.png)
 
-*Physics-informed segmentation results showing clean ice*
+*Another example of the topographic flow accumulation result*
 
-### Physics-Informed Data Augmentation (Chapter 3)
+### Figure 3.17: Clean Ice Physics Loss
 
-![Data Augmentation](dissertation/figures/data_augmentation_example.png)
+![Clean Ice Loss](dissertation/figures/ci_phys_loss_epoch.png)
 
-*Flow accumulation derived from DEM as additional input channel*
+*Loss plot for the best Clean Ice Physics model*
+
+### Figure 3.18: Debris Ice Physics Loss
+
+![Debris Ice Loss](dissertation/figures/dci_phys_loss_epoch.png)
+
+*Loss plot for the best Debris Ice Physics model*
+
+### Figure 3.19: Clean Ice Predictions
+
+![Clean Ice Predictions](dissertation/figures/ci_good.png)
+
+*Examples of good and medium quality predictions for Clean Ice (CI)*
+
+### Figure 3.20: Debris-Covered Ice Predictions
+
+![Debris Ice Predictions](dissertation/figures/dci_good.png)
+
+*Examples of good and medium quality predictions for Debris-Covered Ice (DCI)*
+
+### Figure 4.2: Velocity Magnitude
+
+![Velocity Magnitude](dissertation/figures/rgb_velocity_magnitude_triptych.png)
+
+*Example of the Velocity Magnitude (overall flow speed) of a satellite image. From left to right, the RGB satellite image, the velocity magnitude data, and the data overlaid on top of the satellite image*
+
+### Table 4.2: Performance Comparison
+
+| Model | Clean Ice IoU | Debris-Covered Ice IoU |
+|-------|---------------|------------------------|
+| Baseline U-Net | 68.17 | 35.94 |
+| + Data Augmentation | 71.22 | 45.92 |
+| + Velocity Physics | **71.22** | **46.07** |
+
+*Comparative performance including velocity physics integration. All values are in percentages (%)*
 
 ## Building the Dissertation
 
@@ -80,16 +122,3 @@ This research demonstrates that integrating domain knowledge of physics into neu
 cd dissertation
 ./compile.sh
 ```
-
-## Author
-
-**Jose Guadalupe Perez Zamora**  
-Ph.D. in Computer Science  
-The University of Texas at El Paso  
-December 2025
-
-### Committee
-
-- **Olac Fuentes**, Chair, Ph.D.
-- **Vinod Kumar**, Ph.D.
-- **Aritran Piplai**, Ph.D.
